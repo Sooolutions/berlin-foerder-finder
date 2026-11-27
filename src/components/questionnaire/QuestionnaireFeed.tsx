@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { motion, useReducedMotion, type PanInfo } from 'framer-motion';
-import { useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { ArrowLeft, ArrowRight } from 'lucide-react';
 import { useQuestionnaire, type UserAnswers } from '@/context/QuestionnaireContext';
 import { getOptionLabel, getQuestionData, getQuestionText, getVisibleOptions } from '@/data/questionnaireData';
@@ -8,7 +8,11 @@ import { getQuestionInfo } from '@/data/questionInfo';
 import { computePath, nextSectionAfter, sanitizeAnswers, SECTIONS, type SectionId } from '@/questionnaire/flow';
 import { trackSection } from '@/questionnaire/tracking';
 import { getLang, tr } from '@/i18n/LanguageContext';
-import { DFONT, FONT, iconButton, InfoButton, IntroOverlay, QA, QTINT, sectionColor } from './QuestionnaireParts';
+import { useFundingPool } from '@/hooks/useFundingResults';
+import { arrangeResults, countAdditionalBenefits, getActiveAnswers, rankFundings } from '@/utils/answerMappingUtils';
+import {
+  DFONT, FONT, iconButton, InfoButton, IntroOverlay, QA, QTINT, ResumePanel, SectionFeedback, sectionColor, sectionFeedbackText,
+} from './QuestionnaireParts';
 
 /**
  * Fragebogen als Karussell (November 2026).
@@ -28,6 +32,16 @@ import { DFONT, FONT, iconButton, InfoButton, IntroOverlay, QA, QTINT, sectionCo
  * die nicht mehr passen, und das Band baut sich neu auf.
  *
  * Ab dem dritten Abschnitt kann man jederzeit zu den Ergebnissen springen.
+ *
+ * Fortsetzen: Die Antworten liegen im sessionStorage. Wer im selben
+ * Browserfenster zurückkommt, sieht statt der Einführung die Wahl zwischen
+ * Weitermachen und Neu beginnen. Von der Ergebnisseite aus (Weiter
+ * beantworten) geht es ohne diese Zwischenfrage direkt zur offenen Frage.
+ *
+ * Rückmeldung: Ist ein Abschnitt geschafft, nennt die erste Karte des nächsten
+ * Abschnitts, wie viele Angebote bisher passen, gezählt wie auf der
+ * Ergebnisseite (arrangeResults). Die Angebote werden dafür einmal nach der
+ * Altersfrage geladen und von der Ergebnisseite weiterverwendet.
  */
 
 const asList = (v?: string | string[]) => (Array.isArray(v) ? v : v ? [v] : []);
@@ -99,7 +113,7 @@ const OptionButton = ({
  * Eine Frage als Karte auf dem Band
  * ------------------------------------------------------------------ */
 const QuestionBlock = ({
-  questionId, section, answers, answered, onCommit, onDraft,
+  questionId, section, answers, answered, onCommit, onDraft, feedback,
 }: {
   questionId: string;
   section: SectionId;
@@ -108,6 +122,8 @@ const QuestionBlock = ({
   onCommit: (value: string | string[]) => void;
   /** meldet die aktuelle Mehrfachauswahl, damit die Leiste unten sie übernehmen kann */
   onDraft?: (draft: string[]) => void;
+  /** Rückmeldung zum gerade abgeschlossenen Abschnitt, oben auf der Karte */
+  feedback?: React.ReactNode;
 }) => {
   const q = getQuestionData(questionId)!;
   const multi = q.multiSelect === true;
@@ -152,6 +168,7 @@ const QuestionBlock = ({
     >
       {/* Farbband des Abschnitts */}
       <span aria-hidden style={{ position: 'absolute', insetInline: 0, top: 0, height: 6, background: QA }} />
+      {feedback}
       <div style={{ display: 'inline-flex', alignItems: 'center', gap: 7, font: `700 12px ${FONT}`, letterSpacing: '.08em', textTransform: 'uppercase', color: QA, background: QTINT, padding: '5px 11px', borderRadius: 99, marginBottom: 12 }}>
         <span aria-hidden style={{ width: 7, height: 7, borderRadius: 99, background: QA }} />
         {tr(label)}
@@ -292,15 +309,39 @@ type Page =
 
 const QuestionnaireFeed = () => {
   const navigate = useNavigate();
+  const location = useLocation();
   const reduce = useReducedMotion();
-  const { answers, replaceAnswers } = useQuestionnaire();
-  const [started, setStarted] = useState(false);
+  const { answers, replaceAnswers, resetQuestionnaire } = useQuestionnaire();
+  // Gibt es beim Öffnen schon Antworten aus diesem Browserfenster, ist das ein
+  // unterbrochener Durchlauf. Von der Ergebnisseite (Weiter beantworten) geht
+  // es ohne Zwischenfrage weiter.
+  const fromResults = (location.state as { resume?: boolean } | null)?.resume === true;
+  const [resumable] = useState(() => typeof answers.alter === 'string');
+  const [started, setStarted] = useState(() => resumable && fromResults);
 
   const path = useMemo(() => computePath(answers), [answers]);
   const current = path.current;
   const currentIndex = path.complete ? path.steps.length : path.steps.length - 1;
   const [view, setView] = useState(currentIndex);
   const upcoming = current ? nextSectionAfter(current.questionId, answers) : null;
+
+  // Angebote für die Altersgruppe, geladen sobald das Alter feststeht
+  const ageAnswer = typeof answers.alter === 'string' ? answers.alter : undefined;
+  const { data: pool } = useFundingPool(ageAnswer, !!ageAnswer);
+
+  // Rückmeldung nach einem Abschnitt. Sie hängt an der ersten Frage des neuen
+  // Abschnitts und verschwindet, sobald diese beantwortet ist. Jeder Abschnitt
+  // meldet sich höchstens einmal, auch wenn man zurückgeht und neu antwortet.
+  const [feedback, setFeedback] = useState<{ questionId: string; section: SectionId; answers: UserAnswers } | null>(null);
+  const feedbackShown = useRef(new Set<SectionId>());
+  const activeFeedback = feedback && current?.questionId === feedback.questionId ? feedback : null;
+  const feedbackCounts = useMemo(() => {
+    if (!activeFeedback) return null;
+    if (!pool) return { total: null, extra: 0 };
+    const active = getActiveAnswers(activeFeedback.answers);
+    const ranked = rankFundings(pool, active);
+    return { total: arrangeResults(ranked, active).ordered.length, extra: countAdditionalBenefits(ranked) };
+  }, [activeFeedback, pool]);
 
   const pages: Page[] = useMemo(() => {
     const list: Page[] = path.steps.map((s) => ({ kind: 'question', questionId: s.questionId, section: s.section }));
@@ -344,6 +385,11 @@ const QuestionnaireFeed = () => {
     return () => ro.disconnect();
   }, [view, pages.length, started]);
 
+  // Messung: direkt von der Ergebnisseite fortgesetzt
+  useEffect(() => {
+    if (resumable && fromResults) trackSection('fortsetzen');
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
   // Messung: neuer Abschnitt erreicht (erst nach der ersten Antwort)
   useEffect(() => {
     if (answers.alter && current) trackSection(current.section);
@@ -383,6 +429,12 @@ const QuestionnaireFeed = () => {
     const next = sanitizeAnswers({ ...answers, [questionId]: value });
     const nextPath = computePath(next);
     replaceAnswers(next);
+    // Abschnitt geschafft: Rückmeldung auf der ersten Karte des nächsten
+    const doneSection = current?.section;
+    if (wasCurrent && doneSection && nextPath.current && nextPath.current.section !== doneSection && !feedbackShown.current.has(doneSection)) {
+      feedbackShown.current.add(doneSection);
+      setFeedback({ questionId: nextPath.current.questionId, section: doneSection, answers: next });
+    }
     const nextCurrent = nextPath.complete ? nextPath.steps.length : nextPath.steps.length - 1;
     // Weiter zur nächsten Karte, beim Ändern einer früheren Antwort genauso
     setView(wasCurrent ? nextCurrent : Math.min(idx + 1, nextCurrent));
@@ -479,14 +531,37 @@ const QuestionnaireFeed = () => {
 
       {!started ? (
         <div style={{ padding: '8px 16px 0' }}>
-          <IntroOverlay
-            inline
-            onStart={() => {
-              trackSection('start');
-              setView(currentIndex);
-              setStarted(true);
-            }}
-          />
+          {resumable ? (
+            <ResumePanel
+              section={current?.section ?? null}
+              complete={path.complete}
+              onContinue={() => {
+                trackSection('fortsetzen');
+                // Fertige Durchläufe beginnen zum Durchsehen bei der ersten Frage
+                setView(path.complete ? 0 : currentIndex);
+                setStarted(true);
+              }}
+              onResults={() => navigate('/results')}
+              onRestart={() => {
+                resetQuestionnaire();
+                trackSection('start');
+                feedbackShown.current.clear();
+                setFeedback(null);
+                setDrafts({});
+                setView(0);
+                setStarted(true);
+              }}
+            />
+          ) : (
+            <IntroOverlay
+              inline
+              onStart={() => {
+                trackSection('start');
+                setView(currentIndex);
+                setStarted(true);
+              }}
+            />
+          )}
         </div>
       ) : (
         <>
@@ -538,6 +613,11 @@ const QuestionnaireFeed = () => {
                           answered={i < path.steps.length - (path.complete ? 0 : 1)}
                           onCommit={(v) => commit(page.questionId, v)}
                           onDraft={(d) => setDrafts((prev) => ({ ...prev, [page.questionId]: d }))}
+                          feedback={
+                            activeFeedback && feedbackCounts && activeFeedback.questionId === page.questionId ? (
+                              <SectionFeedback section={activeFeedback.section} total={feedbackCounts.total} extra={feedbackCounts.extra} />
+                            ) : undefined
+                          }
                         />
                       )}
                       {page.kind === 'ghost' && <GhostPage section={page.section} />}
@@ -618,7 +698,14 @@ const QuestionnaireFeed = () => {
       )}
 
       <div aria-live="polite" className="sr-only">
-        {started && viewPage.kind === 'question' ? tr(getQuestionText(viewPage.questionId, answers)) : ''}
+        {started && viewPage.kind === 'question'
+          ? [
+              activeFeedback && feedbackCounts && activeFeedback.questionId === viewPage.questionId
+                ? sectionFeedbackText(activeFeedback.section, feedbackCounts.total, feedbackCounts.extra)
+                : '',
+              tr(getQuestionText(viewPage.questionId, answers)),
+            ].filter(Boolean).join(' ')
+          : ''}
       </div>
     </div>
   );

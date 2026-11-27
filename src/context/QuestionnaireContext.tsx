@@ -1,5 +1,5 @@
 import React, { createContext, useContext, useState, useEffect, ReactNode } from "react";
-import { FIRST_QUESTION_ID, nextStep } from "@/questionnaire/flow";
+import { FIRST_QUESTION_ID, nextStep, sanitizeAnswers } from "@/questionnaire/flow";
 import { resetSectionTracking, trackSection } from "@/questionnaire/tracking";
 
 // v3: neuer Fragebogen mit eigenen Frage-ids (November 2026). Der neue
@@ -9,6 +9,25 @@ const QUESTIONNAIRE_HISTORY_KEY = "questionnaireHistory_v3";
 
 /** Gespeicherte Antworten je Frage, als Options-ids (siehe questionnaireData.ts). */
 export type UserAnswers = Record<string, string | string[]>;
+
+/** Liest einen gespeicherten Wert aus dem sessionStorage, bei Fehlern oder unpassender Form den Ersatzwert. */
+function readStored<T>(key: string, fallback: T, valid: (v: unknown) => v is T): T {
+  try {
+    const raw = sessionStorage.getItem(key);
+    if (!raw) return fallback;
+    const parsed: unknown = JSON.parse(raw);
+    return valid(parsed) ? parsed : fallback;
+  } catch {
+    return fallback;
+  }
+}
+
+const isAnswerRecord = (v: unknown): v is UserAnswers =>
+  typeof v === "object" && v !== null && !Array.isArray(v) &&
+  Object.values(v).every((x) => typeof x === "string" || (Array.isArray(x) && x.every((y) => typeof y === "string")));
+
+const isNonEmptyStringList = (v: unknown): v is string[] =>
+  Array.isArray(v) && v.length > 0 && v.every((x) => typeof x === "string");
 
 interface QuestionnaireContextType {
   currentQuestionId: string;
@@ -29,33 +48,22 @@ const QuestionnaireContext = createContext<QuestionnaireContextType | undefined>
 const initialAnswers: Record<string, string | string[]> = {};
 
 export const QuestionnaireProvider: React.FC<{ children: ReactNode }> = ({ children }) => {
-  const [currentQuestionId, setCurrentQuestionId] = useState<string>(FIRST_QUESTION_ID);
-  const [answers, setAnswers] = useState<Record<string, string | string[]>>(initialAnswers);
-  const [questionHistory, setQuestionHistory] = useState<string[]>([FIRST_QUESTION_ID]);
+  // Den gespeicherten Stand schon beim ersten Rendern lesen. So geht ein
+  // unterbrochener Durchlauf ohne Aufblitzen eines leeren Fragebogens weiter,
+  // und der Speichereffekt unten überschreibt ihn nicht vorher mit leeren
+  // Antworten. sanitizeAnswers entfernt Antworten, die nach einer Änderung des
+  // Fragebogens nicht mehr passen.
+  const [answers, setAnswers] = useState<Record<string, string | string[]>>(() =>
+    sanitizeAnswers(readStored(QUESTIONNAIRE_ANSWERS_KEY, initialAnswers, isAnswerRecord)),
+  );
+  const [questionHistory, setQuestionHistory] = useState<string[]>(() =>
+    readStored(QUESTIONNAIRE_HISTORY_KEY, [FIRST_QUESTION_ID], isNonEmptyStringList),
+  );
+  const [currentQuestionId, setCurrentQuestionId] = useState<string>(() => {
+    const history = readStored(QUESTIONNAIRE_HISTORY_KEY, [FIRST_QUESTION_ID], isNonEmptyStringList);
+    return history[history.length - 1];
+  });
   const [isLastQuestion, setIsLastQuestion] = useState<boolean>(false);
-
-  // Load from sessionStorage on mount
-  useEffect(() => {
-    try {
-      const savedAnswers = sessionStorage.getItem(QUESTIONNAIRE_ANSWERS_KEY);
-      const savedHistory = sessionStorage.getItem(QUESTIONNAIRE_HISTORY_KEY);
-      
-      if (savedAnswers) {
-        const parsedAnswers = JSON.parse(savedAnswers);
-        setAnswers(parsedAnswers);
-      }
-      
-      if (savedHistory) {
-        const parsedHistory = JSON.parse(savedHistory);
-        setQuestionHistory(parsedHistory);
-        if (parsedHistory.length > 0) {
-          setCurrentQuestionId(parsedHistory[parsedHistory.length - 1]);
-        }
-      }
-    } catch (error) {
-      console.error("Error loading from sessionStorage:", error);
-    }
-  }, []);
 
   // Save to sessionStorage whenever answers or history change
   useEffect(() => {

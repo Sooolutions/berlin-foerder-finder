@@ -2,10 +2,10 @@ import { useMemo, useState } from 'react';
 import type { Funding } from '@/hooks/useFundingResults';
 import type { UserAnswers } from '@/context/QuestionnaireContext';
 import {
-  buildReasonGroups,
-  diversify,
+  arrangeResults,
   extractSelections,
   isMeaningfulTag,
+  REST_GROUP_KEY,
   type ReasonGroup,
 } from '@/utils/answerMappingUtils';
 import { NO_ANSWER_TAGS } from "@/utils/tagConstants";
@@ -13,6 +13,7 @@ import DetailSheet from './DetailSheet';
 import { ApplyButton, CategoryChip, CloseButton, DetailPanel, DetailRows } from './DetailParts';
 import { categoryOf, r, schemeOf } from './resultsTheme';
 import { useCountUp } from './useCountUp';
+import PrintResults from './PrintResults';
 import { tr } from '@/i18n/LanguageContext';
 
 type Mode = 'overview' | 'story';
@@ -57,6 +58,42 @@ const ModeToggle = ({ mode, onToggle, large = false }: { mode: Mode; onToggle: (
         <rect x="10.4" y="10.4" width="6.6" height="6.6" rx="1.7" fill="currentColor" />
       </svg>
     )}
+  </button>
+);
+
+/* ------------------------------------------------------------------ *
+ * Drucken: öffnet den Druckdialog, gedruckt wird die Druckfassung
+ * (PrintResults) mit allen Angeboten statt der interaktiven Ansicht
+ * ------------------------------------------------------------------ */
+const PrintButton = ({ large = false }: { large?: boolean }) => (
+  <button
+    type="button"
+    onClick={() => window.print()}
+    aria-label={tr('Ergebnisse drucken')}
+    title={tr('Ergebnisse drucken')}
+    style={{
+      height: large ? 46 : 40,
+      minWidth: large ? 46 : 40,
+      flex: 'none',
+      padding: large ? '0 16px' : 0,
+      borderRadius: r(-3),
+      border: '1px solid var(--md-line-strong)',
+      background: '#fff',
+      color: 'var(--md-ink-2)',
+      display: 'flex',
+      alignItems: 'center',
+      justifyContent: 'center',
+      gap: 8,
+      font: `700 14px ${FONT}`,
+      cursor: 'pointer',
+    }}
+  >
+    <svg width={large ? 19 : 18} height={large ? 19 : 18} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M6 9V3h12v6" />
+      <path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2" />
+      <rect x="6" y="14" width="12" height="7" rx="1" />
+    </svg>
+    {large && <span style={{ font: 'inherit' }}>{tr('Drucken')}</span>}
   </button>
 );
 
@@ -603,7 +640,7 @@ const DesktopStory = ({ fundings }: { fundings: Funding[] }) => {
  * Zeilen "Weil du … angeklickt hast"
  * ------------------------------------------------------------------ */
 const VISIBLE_PER_ROW = 6;
-const REST_KEY = '__rest__';
+const REST_KEY = REST_GROUP_KEY;
 
 const reasonTitle = (group: ReasonGroup<Funding>) =>
   group.title
@@ -733,23 +770,11 @@ const ResultsScreen = ({ fundings: allFundings, answers }: { fundings: Funding[]
   // Top-Treffer oben, darunter je angeklickter Antwort eine eigene Zeile.
   // Jedes Angebot erscheint genau einmal. Angebote ohne Bezug zu einer
   // Antwort (Auffüllung bei sehr wenigen Treffern) landen in einer Restzeile.
-  const { groups, ordered } = useMemo(() => {
-    // Harte Kriterien und Passung prüft bereits rankFundings. Die Liste ist
-    // nach Relevanz sortiert. Oben stehen vier unterschiedliche Angebote,
-    // nahezu gleiche aus anderen Bezirken rücken in die Zeilen darunter.
-    const pool = fundings;
-    const top = diversify(pool.filter((f) => (f.relevanceScore ?? 0) > 0)).slice(0, 4);
-    const exclude = new Set(top.map((f) => f.id));
-    const reasonGroups = buildReasonGroups(pool, answers, { exclude });
-    const placed = new Set<string>(exclude);
-    reasonGroups.forEach((g) => g.fundings.forEach((f) => placed.add(f.id)));
-    // Restzeile nur für Auffüllangebote ohne Tagtreffer (bei sehr wenigen Ergebnissen)
-    const rest = pool.filter((f) => !placed.has(f.id) && (f.relevanceScore ?? 0) === 0);
-    if (rest.length > 0) {
-      reasonGroups.push({ key: REST_KEY, option: '', question: '', tag: '', fundings: rest });
-    }
-    return { groups: reasonGroups, ordered: [...top, ...reasonGroups.flatMap((g) => g.fundings)] };
-  }, [fundings, answers]);
+  // Harte Kriterien und Passung prüft bereits rankFundings. Die Liste ist
+  // nach Relevanz sortiert. Oben stehen vier unterschiedliche Angebote,
+  // nahezu gleiche aus anderen Bezirken rücken in die Zeilen darunter. Die
+  // Anordnung teilt sich die Seite mit der Zwischenrückmeldung im Fragebogen.
+  const { groups, ordered } = useMemo(() => arrangeResults(fundings, answers), [fundings, answers]);
 
   // Gezählt wird, was tatsächlich angezeigt wird
   const count = useCountUp(ordered.length);
@@ -774,7 +799,7 @@ const ResultsScreen = ({ fundings: allFundings, answers }: { fundings: Funding[]
   return (
     <>
       {/* ============================= HANDY ============================= */}
-      <div className="lg:hidden">
+      <div className="lg:hidden print:hidden">
         <div
           style={{
             display: 'flex',
@@ -806,7 +831,10 @@ const ResultsScreen = ({ fundings: allFundings, answers }: { fundings: Funding[]
               </span>
             </div>
           </div>
-          <ModeToggle mode={mobileMode} onToggle={() => setMobileMode(mobileMode === 'overview' ? 'story' : 'overview')} />
+          <div style={{ display: 'flex', gap: 8, flex: 'none' }}>
+            <PrintButton />
+            <ModeToggle mode={mobileMode} onToggle={() => setMobileMode(mobileMode === 'overview' ? 'story' : 'overview')} />
+          </div>
         </div>
 
         {mobileMode === 'overview' ? (
@@ -959,7 +987,7 @@ const ResultsScreen = ({ fundings: allFundings, answers }: { fundings: Funding[]
       </div>
 
       {/* ============================ LAPTOP ============================ */}
-      <div className="hidden lg:block">
+      <div className="hidden lg:block print:hidden">
         <div
           style={{
             display: 'flex',
@@ -1003,11 +1031,14 @@ const ResultsScreen = ({ fundings: allFundings, answers }: { fundings: Funding[]
               </span>
             </div>
           </div>
-          <ModeToggle
-            large
-            mode={desktopMode}
-            onToggle={() => setDesktopMode(desktopMode === 'overview' ? 'story' : 'overview')}
-          />
+          <div style={{ display: 'flex', gap: 10, flex: 'none' }}>
+            <PrintButton large />
+            <ModeToggle
+              large
+              mode={desktopMode}
+              onToggle={() => setDesktopMode(desktopMode === 'overview' ? 'story' : 'overview')}
+            />
+          </div>
         </div>
 
         {desktopMode === 'overview' ? (
@@ -1273,6 +1304,9 @@ const ResultsScreen = ({ fundings: allFundings, answers }: { fundings: Funding[]
           <DesktopStory fundings={ordered} />
         )}
       </div>
+
+      {/* Druckfassung: auf dem Bildschirm unsichtbar */}
+      <PrintResults ordered={ordered} groups={groups} answers={answers} district={district} reasonTitle={reasonTitle} />
 
       {/* Bottom-Sheet nur mobil */}
       <DetailSheet funding={sheetFunding} onClose={() => setSheetFunding(null)} />

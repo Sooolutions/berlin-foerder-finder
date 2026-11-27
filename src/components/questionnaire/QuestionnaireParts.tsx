@@ -1,9 +1,13 @@
 import { useEffect, useRef, useState } from 'react';
+import { motion } from 'framer-motion';
 import { tr } from '@/i18n/LanguageContext';
+import { SECTIONS, type SectionId } from '@/questionnaire/flow';
+import { useCountUp } from '@/components/results/useCountUp';
 
 /**
  * Gemeinsame Bausteine des Fragebogens: Farben und Schrift, Fragezeichen mit
- * Begründung und die Einführung vor der ersten Frage.
+ * Begründung, die Einführung vor der ersten Frage, die Karte zum Fortsetzen
+ * eines unterbrochenen Durchlaufs und die Rückmeldung nach jedem Abschnitt.
  */
 export const FONT = 'var(--md-font)';
 /** Schrift für Überschriften, Gewicht kommt aus dem Designsystem */
@@ -206,3 +210,192 @@ export const IntroOverlay = ({ onStart, inline = false }: { onStart: () => void;
   );
 };
 
+/* ------------------------------------------------------------------ *
+ * Fortsetzen eines unterbrochenen Durchlaufs
+ * ------------------------------------------------------------------ */
+const panelStyle: React.CSSProperties = {
+  position: 'relative',
+  zIndex: 30,
+  background: 'var(--md-surface)',
+  borderRadius: 28,
+  boxShadow: 'var(--md-shadow-lg)',
+  border: '1px solid var(--md-line)',
+  display: 'flex',
+  flexDirection: 'column',
+  maxWidth: 560,
+  margin: '0 auto',
+};
+
+export const ResumePanel = ({
+  section,
+  complete,
+  onContinue,
+  onRestart,
+  onResults,
+}: {
+  /** Abschnitt der ersten offenen Frage */
+  section: SectionId | null;
+  complete: boolean;
+  onContinue: () => void;
+  onRestart: () => void;
+  onResults: () => void;
+}) => {
+  const index = complete ? SECTIONS.length : Math.max(0, SECTIONS.findIndex((x) => x.id === section));
+  const label = SECTIONS[Math.min(index, SECTIONS.length - 1)]?.label ?? '';
+  return (
+    <div role="dialog" aria-modal="true" aria-labelledby="resume-title" style={panelStyle}>
+      <div style={{ padding: 'clamp(26px, 4vw, 42px) clamp(22px, 4vw, 42px) 8px' }}>
+        <div
+          aria-hidden
+          style={{ width: 56, height: 56, borderRadius: 18, background: 'var(--md-ink)', color: 'var(--md-sun)', display: 'flex', alignItems: 'center', justifyContent: 'center', marginBottom: 20 }}
+        >
+          <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.2} strokeLinecap="round" strokeLinejoin="round">
+            <path d="M6 3h12a1 1 0 0 1 1 1v17l-7-4.5L5 21V4a1 1 0 0 1 1-1z" />
+          </svg>
+        </div>
+        <div style={{ font: `700 13px ${FONT}`, letterSpacing: '.06em', textTransform: 'uppercase', color: KICKER, marginBottom: 8 }}>
+          {tr('Willkommen zurück')}
+        </div>
+        <div id="resume-title" style={{ font: `var(--md-display-weight) clamp(28px, 4vw, 38px)/1.08 ${DFONT}`, letterSpacing: '-0.025em', color: 'var(--md-ink)', marginBottom: 12 }}>
+          {complete ? tr('Du hast schon alles beantwortet.') : tr('Weitermachen, wo du aufgehört hast?')}
+        </div>
+        <div style={{ font: `400 16px/1.5 ${FONT}`, color: 'var(--md-ink-3)', marginBottom: 20 }}>
+          {tr('Deine bisherigen Antworten sind in diesem Browserfenster noch da. Sie werden gelöscht, sobald du es schließt.')}
+        </div>
+        {/* Stand nach Abschnitten, jeder in seiner Farbe */}
+        <div aria-hidden style={{ display: 'flex', gap: 5, marginBottom: 9 }}>
+          {SECTIONS.map((sec, i) => (
+            <div key={sec.id} style={{ flex: 1, height: 6, borderRadius: 99, background: 'var(--md-line-strong)', overflow: 'hidden' }}>
+              <div
+                style={{
+                  height: '100%',
+                  borderRadius: 99,
+                  background: sectionColor(sec.id),
+                  transformOrigin: 'var(--md-origin, left)',
+                  transform: `scaleX(${i < index ? 1 : i === index ? 0.5 : 0})`,
+                }}
+              />
+            </div>
+          ))}
+        </div>
+        <div style={{ font: `600 14px ${FONT}`, color: 'var(--md-ink-2)' }}>
+          {complete
+            ? tr('Alle Abschnitte beantwortet')
+            : tr('Weiter im Abschnitt „{section}“, {n} von {total}', { section: tr(label), n: index + 1, total: SECTIONS.length })}
+        </div>
+      </div>
+      <div style={{ padding: '18px clamp(22px, 4vw, 40px) clamp(18px, 3vw, 28px)', display: 'flex', flexDirection: 'column', gap: 8 }}>
+        <button
+          type="button"
+          className="md-press md-shine"
+          onClick={complete ? onResults : onContinue}
+          autoFocus
+          style={{ width: '100%', border: 0, font: `700 17px ${FONT}`, padding: 16, borderRadius: 13, background: ACCENT, color: '#fff', cursor: 'pointer' }}
+        >
+          {complete ? tr('Ergebnisse ansehen') : tr('Weitermachen')}
+        </button>
+        {complete && (
+          <button
+            type="button"
+            className="md-press"
+            onClick={onContinue}
+            style={{ width: '100%', border: '1px solid var(--md-line-strong)', background: 'var(--md-surface)', font: `700 15.5px ${FONT}`, padding: 14, borderRadius: 13, color: 'var(--md-ink)', cursor: 'pointer' }}
+          >
+            {tr('Antworten ansehen und ändern')}
+          </button>
+        )}
+        <button
+          type="button"
+          onClick={onRestart}
+          style={{ border: 0, background: 'none', font: `600 15px ${FONT}`, color: 'var(--md-ink-3)', cursor: 'pointer', padding: 10 }}
+        >
+          {tr('Neu beginnen')}
+        </button>
+      </div>
+    </div>
+  );
+};
+
+/* ------------------------------------------------------------------ *
+ * Rückmeldung nach jedem Abschnitt, oben auf der ersten Karte des nächsten
+ * ------------------------------------------------------------------ */
+export const SectionFeedback = ({
+  section,
+  total,
+  extra,
+}: {
+  /** Abschnitt, der gerade abgeschlossen wurde */
+  section: SectionId;
+  /** Zahl der Angebote, die die Ergebnisseite jetzt zeigen würde, null solange die Angebote laden */
+  total: number | null;
+  /** davon vermutlich zusätzliche Leistungen */
+  extra: number;
+}) => {
+  const label = tr(SECTIONS.find((x) => x.id === section)?.label ?? '');
+  const count = useCountUp(total ?? 0, 45);
+  return (
+    <motion.div
+      initial={{ opacity: 0, y: -8 }}
+      animate={{ opacity: 1, y: 0 }}
+      transition={{ duration: 0.45, ease: [0.22, 1, 0.36, 1] }}
+      style={{
+        display: 'flex',
+        alignItems: 'center',
+        gap: 12,
+        padding: '11px 14px',
+        borderRadius: 16,
+        background: 'color-mix(in srgb, var(--md-sun) 26%, var(--md-surface))',
+        marginBottom: 18,
+      }}
+    >
+      <span
+        aria-hidden
+        style={{ width: 30, height: 30, flex: 'none', borderRadius: 99, background: 'var(--md-sun)', color: 'var(--md-ink)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}
+      >
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={3.2}>
+          <path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7" />
+        </svg>
+      </span>
+      <div style={{ minWidth: 0 }}>
+        <div style={{ font: `700 14px/1.3 ${FONT}`, color: 'var(--md-ink)' }}>
+          {tr('Abschnitt „{section}“ geschafft', { section: label })}
+        </div>
+        {total !== null && total > 0 && (
+          <div style={{ font: `400 13.5px/1.4 ${FONT}`, color: 'var(--md-ink-2)', marginTop: 2 }}>
+            {total === 1 ? (
+              tr('1 Angebot passt bisher zu dir')
+            ) : (
+              <>
+                <span style={count.style}>{count.value}</span>{' '}
+                {tr('Angebote passen bisher zu dir')}
+              </>
+            )}
+            {extra > 0 && (
+              <>
+                {', '}
+                {extra === 1
+                  ? tr('darunter eine Leistung, die dir vielleicht zusätzlich zusteht')
+                  : tr('darunter {n} Leistungen, die dir vielleicht zusätzlich zustehen', { n: extra })}
+              </>
+            )}
+          </div>
+        )}
+      </div>
+    </motion.div>
+  );
+};
+
+/** Text der Rückmeldung für Screenreader, ohne Hochzählen */
+export const sectionFeedbackText = (section: SectionId, total: number | null, extra: number): string => {
+  const label = tr(SECTIONS.find((x) => x.id === section)?.label ?? '');
+  const parts = [tr('Abschnitt „{section}“ geschafft', { section: label })];
+  if (total !== null && total > 0) {
+    parts.push(total === 1 ? tr('1 Angebot passt bisher zu dir') : `${total} ${tr('Angebote passen bisher zu dir')}`);
+  }
+  if (extra > 0) {
+    parts.push(extra === 1
+      ? tr('darunter eine Leistung, die dir vielleicht zusätzlich zusteht')
+      : tr('darunter {n} Leistungen, die dir vielleicht zusätzlich zustehen', { n: extra }));
+  }
+  return parts.join('. ') + '.';
+};

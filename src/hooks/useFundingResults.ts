@@ -1,4 +1,5 @@
 
+import { useMemo } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { fetchAllRows } from "@/integrations/supabase/fetchAll";
@@ -30,37 +31,54 @@ export interface Funding {
   relevanceScore?: number;
 }
 
-export const useFundingResults = (answers?: UserAnswers) => {
-  return useQuery({
-    queryKey: ['funding', 'filtered', JSON.stringify(answers)],
-    retry: 1,
-    queryFn: async () => {
-      // 1. Server: grober Altersfilter über min_age und max_age. Angebote ohne
-      //    gepflegte Altersfelder kommen immer mit.
-      //    Supabase liefert höchstens 1.000 Zeilen je Abfrage, deshalb seitenweise.
-      const ageAnswer = answers?.alter;
-      const ageRange = typeof ageAnswer === 'string' ? getAgeRange(ageAnswer) : null;
-      const { rows: data } = await fetchAllRows((from, to, withCount) => {
-        let query = supabase
-          .from('funding')
-          .select('*', withCount ? { count: 'exact' } : undefined)
-          .order('id')
-          .range(from, to);
-        if (ageRange) {
-          query = query
-            .or(`min_age.is.null,min_age.lte.${ageRange.maxAge}`)
-            .or(`max_age.is.null,max_age.gte.${ageRange.minAge}`);
-        }
-        return query;
-      });
-      if (!data || data.length === 0) return [];
-
-      // 2. Client: harte Kriterien (Alters-Tags, migrationsspezifische
-      //    Angebote), Passung zur Lebenslage, Punktzahl und Auffüllung.
-      //    Der Aufrufer übergibt nur Antworten des tatsächlich durchlaufenen
-      //    Pfads (getActiveAnswers). Ohne Antworten bleibt die Liste leer.
-      if (!answers) return [];
-      return rankFundings(data as Funding[], answers);
-    },
+/**
+ * Alle Angebote, die für eine Altersgruppe in Frage kommen, unabhängig von den
+ * übrigen Antworten. Der Fragebogen lädt sie nach der Altersfrage einmal, um
+ * nach jedem Abschnitt die Zahl passender Angebote zu nennen. Die Ergebnisseite
+ * nutzt dieselben Daten aus dem Zwischenspeicher und öffnet sich deshalb ohne
+ * erneutes Laden.
+ */
+async function fetchFundingPool(ageAnswer?: string): Promise<Funding[]> {
+  // Server: grober Altersfilter über min_age und max_age. Angebote ohne
+  // gepflegte Altersfelder kommen immer mit.
+  // Supabase liefert höchstens 1.000 Zeilen je Abfrage, deshalb seitenweise.
+  const ageRange = ageAnswer ? getAgeRange(ageAnswer) : null;
+  const { rows } = await fetchAllRows((from, to, withCount) => {
+    let query = supabase
+      .from('funding')
+      .select('*', withCount ? { count: 'exact' } : undefined)
+      .order('id')
+      .range(from, to);
+    if (ageRange) {
+      query = query
+        .or(`min_age.is.null,min_age.lte.${ageRange.maxAge}`)
+        .or(`max_age.is.null,max_age.gte.${ageRange.minAge}`);
+    }
+    return query;
   });
+  return (rows ?? []) as Funding[];
+}
+
+export const useFundingPool = (ageAnswer?: string, enabled = true) =>
+  useQuery({
+    queryKey: ['funding', 'pool', ageAnswer ?? 'alle'],
+    queryFn: () => fetchFundingPool(ageAnswer),
+    enabled,
+    retry: 1,
+    staleTime: 10 * 60 * 1000,
+  });
+
+export const useFundingResults = (answers?: UserAnswers) => {
+  const ageAnswer = typeof answers?.alter === 'string' ? answers.alter : undefined;
+  const pool = useFundingPool(ageAnswer);
+  // Client: harte Kriterien (Alters-Tags, migrationsspezifische Angebote),
+  // Passung zur Lebenslage, Punktzahl und Auffüllung. Der Aufrufer übergibt
+  // nur Antworten des tatsächlich durchlaufenen Pfads (getActiveAnswers).
+  // Ohne Antworten bleibt die Liste leer.
+  const data = useMemo(() => {
+    if (!pool.data) return undefined;
+    if (!answers || pool.data.length === 0) return [];
+    return rankFundings(pool.data, answers);
+  }, [pool.data, answers]);
+  return { data, isLoading: pool.isLoading, error: pool.error };
 };

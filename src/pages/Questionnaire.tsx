@@ -2,21 +2,12 @@
 import QuestionnaireFeed from "@/components/questionnaire/QuestionnaireFeed";
 import Header from "@/components/layout/Header";
 import Footer from "@/components/layout/Footer";
-import { useQuestionnaire } from "@/context/QuestionnaireContext";
-import { useEffect, useRef } from "react";
 
+// Die Seite setzt die Antworten beim Öffnen nicht mehr zurück. Wer einen
+// Durchlauf unterbrochen hat, etwa durch Neuladen, einen Abstecher auf die
+// Startseite oder „Schon jetzt Ergebnisse ansehen“, kann im selben
+// Browserfenster weitermachen oder neu beginnen (QuestionnaireFeed).
 const Questionnaire = () => {
-  const { resetQuestionnaire } = useQuestionnaire();
-  const hasReset = useRef(false);
-  
-  // Reset questionnaire only once when component mounts
-  useEffect(() => {
-    if (!hasReset.current) {
-      resetQuestionnaire();
-      hasReset.current = true;
-    }
-  }, []); // Empty dependency array - only run once
-
   return (
     <div className="min-h-screen flex flex-col">
       {/* Auf dem Handy übernimmt die Fortschrittsleiste des Feeds das Schließen */}

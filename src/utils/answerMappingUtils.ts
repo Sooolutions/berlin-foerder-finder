@@ -568,6 +568,8 @@ const benefitRelevant = (f: { benefitReason?: BenefitReason }) =>
 
 /** Überschrift und Hinweis der Zeile für vermutlich zusätzliche Leistungen. */
 export const HINT_TITLE = 'Das steht dir vielleicht zusätzlich zu';
+/** Schlüssel der Zeile mit vermutlich zusätzlichen Leistungen */
+export const HINT_GROUP_KEY = 'hint:zusaetzlich';
 export const HINT_NOTE = 'Nach deinen Angaben bekommst du diese Leistungen noch nicht. Ob ein Anspruch besteht, prüft die zuständige Stelle.';
 
 /**
@@ -654,7 +656,7 @@ export function buildReasonGroups<T extends { id: string; title?: string; tags: 
   });
   hints.sort((a, b) => (b.relevanceScore ?? 0) - (a.relevanceScore ?? 0));
   if (hints.length > 0) {
-    groups.push({ key: 'hint:zusaetzlich', option: '', question: '', tag: '', fundings: hints, title: HINT_TITLE, note: HINT_NOTE });
+    groups.push({ key: HINT_GROUP_KEY, option: '', question: '', tag: '', fundings: hints, title: HINT_TITLE, note: HINT_NOTE });
   }
 
   selections.forEach((s) => {
@@ -693,6 +695,43 @@ export const MIN_RESULTS = 5;
 
 /** Tags allgemeiner Anlaufstellen, die fast jeder Lebenslage weiterhelfen. */
 const GENERAL_HELP_TAGS = ['Wunsch_Beratung', 'Sonstiges_Beratung', 'Herausforderung_Bürokratie', 'Sonstiges_Orientierung'];
+
+/**
+ * Zahl der Leistungen, die nach den Angaben vermutlich zusätzlich in Frage
+ * kommen, je Leistungsart einmal gezählt (zwölf Wohngeldstellen sind eine
+ * Leistung). Gezählt wird unabhängig davon, ob ein Angebot auf der
+ * Ergebnisseite unter den Top-Treffern oder in der eigenen Zeile steht.
+ */
+export function countAdditionalBenefits(ranked: { id: string; benefit_type?: string | null; benefitReason?: BenefitReason }[]): number {
+  return new Set(ranked.filter((f) => f.benefitReason === 'zusaetzlich').map((f) => f.benefit_type ?? f.id)).size;
+}
+
+/** Schlüssel der Restzeile für Auffüllangebote ohne Bezug zu einer Antwort */
+export const REST_GROUP_KEY = '__rest__';
+
+/**
+ * Anordnung der Ergebnisseite, als reine Funktion, damit der Fragebogen nach
+ * jedem Abschnitt genau die Zahl nennt, die die Ergebnisseite später zeigt.
+ * Oben stehen vier unterschiedliche Top-Treffer, darunter je angeklickter
+ * Antwort eine Zeile. Jedes Angebot erscheint genau einmal. Angebote ohne
+ * Bezug zu einer Antwort (Auffüllung bei sehr wenigen Treffern) landen in
+ * einer Restzeile. Erwartet die nach Relevanz sortierte Liste aus rankFundings.
+ */
+export function arrangeResults<T extends Parameters<typeof buildReasonGroups>[0][number]>(
+  pool: T[],
+  answers: UserAnswers,
+): { top: T[]; groups: ReasonGroup<T>[]; ordered: T[] } {
+  const top = diversify(pool.filter((f) => (f.relevanceScore ?? 0) > 0)).slice(0, 4);
+  const exclude = new Set(top.map((f) => f.id));
+  const groups = buildReasonGroups(pool, answers, { exclude });
+  const placed = new Set<string>(exclude);
+  groups.forEach((g) => g.fundings.forEach((f) => placed.add(f.id)));
+  const rest = pool.filter((f) => !placed.has(f.id) && (f.relevanceScore ?? 0) === 0);
+  if (rest.length > 0) {
+    groups.push({ key: REST_GROUP_KEY, option: '', question: '', tag: '', fundings: rest });
+  }
+  return { top, groups, ordered: [...top, ...groups.flatMap((g) => g.fundings)] };
+}
 
 /**
  * Filtert, bewertet und sortiert alle Angebote für die Antworten.

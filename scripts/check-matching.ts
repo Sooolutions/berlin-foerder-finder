@@ -6,7 +6,7 @@
  * Ausschlüsse. Die Beispielangebote sind künstlich, bilden aber typische
  * Tag-Muster aus der Tabelle funding nach.
  */
-import { buildReasonGroups, diversify, rankFundings } from "../src/utils/answerMappingUtils";
+import { arrangeResults, buildReasonGroups, countAdditionalBenefits, diversify, rankFundings } from "../src/utils/answerMappingUtils";
 
 type F = { id: string; title: string; tags: string[]; min_age?: number | null; max_age?: number | null; district?: string[] | null; benefit_type?: string | null; requires_benefits?: string[] | null };
 const ALL_AGES = ["U18", "18-24", "25-34", "35-49", "50-64", "65plus"];
@@ -191,6 +191,23 @@ const ranked = rankFundings(offers, student);
 const groups = buildReasonGroups(ranked, student);
 const placed = groups.flatMap((g) => g.fundings.map((f) => f.id));
 if (new Set(placed).size !== placed.length) errors.push("Zeilen: Angebot mehrfach einsortiert");
+
+// Anordnung der Ergebnisseite (arrangeResults), die auch die Zwischenrückmeldung
+// im Fragebogen zählt: jedes Angebot genau einmal, Top-Treffer vorn, die Zeile
+// für zusätzliche Leistungen ist über HINT_GROUP_KEY auffindbar
+for (const [name, a] of [["Student", student], ["Alleinerziehend", alleinerziehend]] as const) {
+  const arr = arrangeResults(rankFundings(offers, a), a);
+  const ids = arr.ordered.map((f) => f.id);
+  if (new Set(ids).size !== ids.length) errors.push(`${name}: arrangeResults zählt ein Angebot doppelt`);
+  if (arr.top.some((f, i) => ids[i] !== f.id)) errors.push(`${name}: arrangeResults stellt die Top-Treffer nicht vorn`);
+}
+// Rückmeldung im Fragebogen: Kinderzuschlag und Wohngeld zählen als zwei
+// zusätzliche Leistungen, auch wenn sie unter den Top-Treffern stehen
+const aeExtra = countAdditionalBenefits(rankFundings(offers, alleinerziehend));
+if (aeExtra < 2) errors.push(`Alleinerziehend: Rückmeldung zählt ${aeExtra} statt mindestens 2 zusätzliche Leistungen`);
+// Vor dem Abschnitt Geld ist die Leistungsfrage offen, dann gibt es keine Kandidaten
+const { leistungen: _offen, ...aeVorGeld } = alleinerziehend;
+if (countAdditionalBenefits(rankFundings(offers, aeVorGeld)) !== 0) errors.push("Alleinerziehend vor dem Abschnitt Geld: Rückmeldung nennt schon zusätzliche Leistungen");
 
 if (errors.length) { console.error(errors.join("\n")); process.exit(1); }
 console.log("OK: Matching-Beispiele bestanden.");

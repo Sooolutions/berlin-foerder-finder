@@ -6,12 +6,13 @@ import Footer from '@/components/layout/Footer';
 import { useFundingResults } from '@/hooks/useFundingResults';
 import { useQuestionnaire } from '@/context/QuestionnaireContext';
 import { Button } from '@/components/ui/button';
-import { Loader2 } from 'lucide-react';
+import { ArrowRight, Loader2 } from 'lucide-react';
 import ResultsScreen from '@/components/results/ResultsScreen';
 import { getActiveAnswers } from '@/utils/answerMappingUtils';
 import { useFundingTranslations } from '@/hooks/useFundingTranslations';
 import { tr } from '@/i18n/LanguageContext';
 import type { Funding } from '@/hooks/useFundingResults';
+import { computePath, SECTIONS } from '@/questionnaire/flow';
 
 const NO_FUNDINGS: Funding[] = [];
 
@@ -41,6 +42,60 @@ class GridErrorBoundary extends Component<
   }
 }
 
+/**
+ * Hinweis für unvollständige Durchläufe, etwa nach „Schon jetzt Ergebnisse
+ * ansehen“. Führt ohne Zwischenfrage zur ersten offenen Frage zurück.
+ */
+const ContinueBanner = ({ done, onContinue }: { done: number; onContinue: () => void }) => (
+  <div
+    style={{
+      display: 'flex',
+      flexWrap: 'wrap',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      gap: 12,
+      padding: '14px 16px',
+      borderRadius: 18,
+      background: 'var(--md-surface)',
+      border: '1px solid var(--md-line)',
+      marginBottom: 18,
+    }}
+  >
+    <div style={{ flex: '1 1 260px', minWidth: 0 }}>
+      <div style={{ font: '700 15px var(--md-font)', color: 'var(--md-ink)' }}>
+        {tr('Deine Treffer können noch genauer werden')}
+      </div>
+      <div style={{ font: '400 14px/1.45 var(--md-font)', color: 'var(--md-ink-3)', marginTop: 2 }}>
+        {tr('Du hast {n} von {total} Abschnitten beantwortet. Mit den übrigen Fragen passen die Ergebnisse besser zu dir.', {
+          n: done,
+          total: SECTIONS.length,
+        })}
+      </div>
+    </div>
+    <button
+      type="button"
+      className="md-press"
+      onClick={onContinue}
+      style={{
+        flex: 'none',
+        display: 'inline-flex',
+        alignItems: 'center',
+        gap: 7,
+        border: 0,
+        background: 'var(--md-ink)',
+        color: '#fff',
+        font: '700 14.5px var(--md-font)',
+        padding: '11px 18px',
+        borderRadius: 99,
+        cursor: 'pointer',
+      }}
+    >
+      {tr('Weiter beantworten')}
+      <ArrowRight size={16} className="rtl:-scale-x-100" />
+    </button>
+  </div>
+);
+
 const Results = () => {
   const navigate = useNavigate();
   const { answers } = useQuestionnaire();
@@ -50,6 +105,10 @@ const Results = () => {
   // Texte in der gewählten Sprache, Matching und Reihenfolge bleiben unverändert
   const translated = useFundingTranslations(rawFundings ?? NO_FUNDINGS);
   const fundings = rawFundings ? translated : rawFundings;
+  // Unterbrochener Durchlauf: Wie viele Abschnitte sind schon geschafft?
+  const path = useMemo(() => computePath(answers), [answers]);
+  const unfinished = !path.complete && typeof answers.alter === 'string';
+  const doneSections = path.current ? Math.max(0, SECTIONS.findIndex((x) => x.id === path.current!.section)) : 0;
 
   if (isLoading) {
     return (
@@ -121,10 +180,14 @@ const Results = () => {
   }
 
   return (
-    <div className="min-h-screen flex flex-col bg-[var(--md-paper)]">
+    <div className="min-h-screen flex flex-col bg-[var(--md-paper)] print:min-h-0 print:bg-white">
       <Header />
-      <main className="flex-grow container mx-auto px-4 lg:px-8 py-8">
-        {/* Page header */}
+      <main className="flex-grow container mx-auto px-4 lg:px-8 py-8 print:max-w-none print:p-0">
+        {unfinished && (
+          <div className="print:hidden">
+            <ContinueBanner done={doneSections} onContinue={() => navigate('/questionnaire', { state: { resume: true } })} />
+          </div>
+        )}
         <GridErrorBoundary>
           <ResultsScreen fundings={fundings} answers={activeAnswers} />
         </GridErrorBoundary>
