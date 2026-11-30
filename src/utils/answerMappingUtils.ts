@@ -3,7 +3,7 @@ import { UserAnswers } from "@/context/QuestionnaireContext";
 import { getOptionLabel, getQuestionData, getQuestionText, picked } from "@/data/questionnaireData";
 import { tr } from "@/i18n/LanguageContext";
 import { benefitEffect, type BenefitEffect } from "@/questionnaire/benefits";
-import { bedarfTag, nebenTag, themaOf } from "@/questionnaire/anliegen";
+import { ANLIEGEN_BY_ID, bedarfTag, nebenTag, themaOf } from "@/questionnaire/anliegen";
 import { deriveProfile, deriveTags, type DerivedTag } from "@/questionnaire/derive";
 import { computePath } from "@/questionnaire/flow";
 import { ACTIVITY_TAGS, AGE_TAGS, EXCLUDED_FROM_SCORING, NATIONALITY_TAGS } from "@/utils/tagConstants";
@@ -728,7 +728,13 @@ export function buildReasonGroups<T extends { id: string; title?: string; tags: 
   }
 
   selections.forEach((s) => {
-    const rowTags = tagsOf(s.questionId, s.tag).filter(isMeaningfulTag);
+    // Die Zeile zum Anliegen sammelt nur Angebote, deren Zweck zum Anliegen passt.
+    // Brückenmerkmale wie knappes Geld wirken weiter auf die Rangfolge, ihre
+    // Angebote stehen aber in den Zeilen der übrigen Antworten, die sonst leer blieben.
+    const def = s.questionId === 'anliegen' ? ANLIEGEN_BY_ID[s.tag] : undefined;
+    const rowTags = def?.bedarf
+      ? [bedarfTag(def.bedarf), nebenTag(def.bedarf), ...(def.neben ?? []).map(bedarfTag)]
+      : tagsOf(s.questionId, s.tag).filter(isMeaningfulTag);
     // Bei einer bezogenen Leistung gehören auch Angebote dazu, die sie voraussetzen
     const requiresThis = (f: T) => s.tag.startsWith('Leistung_') && (f.requires_benefits ?? []).includes(s.tag);
     const candidates = scored.filter(({ f }) => !used.has(f.id) && (requiresThis(f) || rowTags.some((t) => (f.tags ?? []).includes(t))));
