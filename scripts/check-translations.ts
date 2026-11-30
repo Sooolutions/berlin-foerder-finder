@@ -15,7 +15,7 @@ import { join } from "node:path";
 import { getAllQuestionnaireTexts } from "../src/data/questionnaireData";
 import { ALL_QUESTION_INFO } from "../src/data/questionInfo";
 import { SECTIONS } from "../src/questionnaire/flow";
-import { HINT_NOTE, HINT_TITLE } from "../src/utils/answerMappingUtils";
+import { HINT_NOTE, HINT_NOTE_UNASKED, HINT_TITLE } from "../src/utils/answerMappingUtils";
 import { HOME_FAQ, HOME_SUB, HOME_TITLE, HOME_TRUST } from "../src/content/home";
 import { THEMEN } from "../src/content/hilfe/themen";
 import en from "../src/i18n/en";
@@ -54,7 +54,7 @@ for (const f of files) {
 }
 getAllQuestionnaireTexts().forEach((k) => keys.add(k));
 SECTIONS.forEach((sec) => keys.add(sec.label));
-[HINT_TITLE, HINT_NOTE].forEach((k) => keys.add(k));
+[HINT_TITLE, HINT_NOTE, HINT_NOTE_UNASKED].forEach((k) => keys.add(k));
 ALL_QUESTION_INFO.forEach((k) => keys.add(k));
 CATEGORY_KEYS.forEach((k) => keys.add(k));
 EXTRA_KEYS.forEach((k) => keys.add(k));

@@ -13,6 +13,8 @@ import { useFundingTranslations } from '@/hooks/useFundingTranslations';
 import { tr } from '@/i18n/LanguageContext';
 import type { Funding } from '@/hooks/useFundingResults';
 import { computePath, SECTIONS } from '@/questionnaire/flow';
+import { anliegenOf } from '@/questionnaire/anliegen';
+import { QuickExit } from '@/components/questionnaire/QuestionnaireParts';
 
 const NO_FUNDINGS: Funding[] = [];
 
@@ -183,6 +185,11 @@ const Results = () => {
     <div className="min-h-screen flex flex-col bg-[var(--md-paper)] print:min-h-0 print:bg-white">
       <Header />
       <main className="flex-grow container mx-auto px-4 lg:px-8 py-8 print:max-w-none print:p-0">
+        {anliegenOf(activeAnswers)?.quickExit && (
+          <div className="print:hidden" style={{ display: 'flex', justifyContent: 'flex-end', marginBottom: 12 }}>
+            <QuickExit />
+          </div>
+        )}
         {unfinished && (
           <div className="print:hidden">
             <ContinueBanner done={doneSections} onContinue={() => navigate('/questionnaire', { state: { resume: true } })} />

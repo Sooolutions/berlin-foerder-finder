@@ -3,95 +3,110 @@
  * verlaufsrelevanten Antwortkombinationen.
  *   npm run check:flow
  *
- * Zwei Durchläufe je Altersgruppe, damit die Zahl der Kombinationen
- * handhabbar bleibt. Durchlauf A probiert jede Tätigkeit und jede
- * Zweierkombination bei sonst festen Antworten. Durchlauf B hält die
- * Tätigkeit fest und kombiniert Haushalt, Wohnen, Einkommen, Leistungen,
- * Gesundheit und Herausforderungen in typischen Varianten. Für jeden Pfad
- * muss gelten:
- *   1. Der Pfad endet regulär, und das in höchstens 20 Schritten.
+ * Zwei Durchläufe, damit die Zahl der Kombinationen handhabbar bleibt.
+ * Durchlauf A probiert jedes Thema, jedes Anliegen, jede Altersgruppe und
+ * jede Tätigkeit (einzeln und als ein Paar) bei sonst festen Antworten.
+ * Durchlauf B nimmt die Anliegen, die den Verlauf verändern (Annahmen, akute
+ * Not, übersprungene Gesundheit, Staatsangehörigkeit), und kombiniert dazu
+ * Haushalt, Geld, Wohnform, Leistungen und Gesundheit. Für jeden Pfad muss gelten:
+ *   1. Der Pfad endet regulär, mit höchstens zwölf Fragen (ungünstigster Fall:
+ *      neu in Deutschland, ohne Wohnung, knappes Geld, gesundheitliche Einschränkung).
  *   2. Jede Frage auf dem Pfad zeigt mindestens eine Option.
  *   3. Auf einer gestellten Frage ist jede gespeicherte Antwort auch sichtbar.
- *   4. nextQuestionId führt Schritt für Schritt genau durch diesen Pfad,
- *      auch wenn die Antwort einer Mehrfachauswahl erst mitgegeben wird.
- *   5. getActiveAnswers liefert genau die Antworten des Pfads.
- * Für eine Stichprobe vollständiger Pfade wird zusätzlich das Alter geändert
- * (wie beim Bearbeiten im Feed). Nach sanitizeAnswers müssen alle Antworten
- * auf dem neuen Pfad sichtbar sein.
+ *   4. nextQuestionId führt Schritt für Schritt genau durch diesen Pfad.
+ *   5. getActiveAnswers liefert genau die Antworten des Pfads und die Annahmen.
+ *   6. Eine Frage, deren Antwort aus dem Anliegen folgt, wird nicht gestellt.
+ *   7. Bei akuter Not endet der Fragebogen nach dem Alter.
+ * Für eine Stichprobe vollständiger Pfade wird zusätzlich das Thema und das
+ * Alter geändert (wie beim Bearbeiten im Feed). Nach sanitizeAnswers müssen
+ * alle Antworten auf dem neuen Pfad sichtbar sein.
  * Außerdem muss jede Frage und jede Option in mindestens einem Pfad vorkommen.
  */
 import type { UserAnswers } from "../src/context/QuestionnaireContext";
 import { AGE_GROUPS, getAllQuestions, getVisibleOptions, questionsMap } from "../src/data/questionnaireData";
-import { computePath, nextQuestionId, nextSectionAfter, sanitizeAnswers, SECTIONS } from "../src/questionnaire/flow";
-import { getActiveAnswers } from "../src/utils/answerMappingUtils";
+import { ANLIEGEN_BY_ID, isAkut, THEMA_DEFS } from "../src/questionnaire/anliegen";
+import { computePath, effectiveAnswers, impliedAnswers, nextQuestionId, nextSectionAfter, sanitizeAnswers, SECTIONS } from "../src/questionnaire/flow";
+import { ASSUMED_KEY, getActiveAnswers } from "../src/utils/answerMappingUtils";
 
 const errors: string[] = [];
 const seenQuestions = new Set<string>();
 const seenOptions = new Set<string>();
 const sectionIds = new Set(SECTIONS.map((s) => s.id));
 let paths = 0;
+let longest = 0;
+const lengths: number[] = [];
 const samples: UserAnswers[] = [];
 
-/** Antwortvarianten je Frage: was der Durchlauf an dieser Stelle ausprobiert. */
+/** Anliegen, die den Verlauf verändern, für Durchlauf B */
+const PATH_RELEVANT = [
+  "Anliegen_GeldReichtNicht", "Anliegen_LeistungBeantragen", "Anliegen_GeldBildung", "Anliegen_Kuendigung",
+  "Anliegen_KeinSchlafplatz", "Anliegen_JobVerloren", "Anliegen_Gruendung", "Anliegen_KindKommt",
+  "Anliegen_Psyche", "Anliegen_Krankheit", "Anliegen_NeuAngekommen", "Anliegen_Recht", "Anliegen_Notfall_Gewalt",
+];
+
 type Pass = "A" | "B";
 
 function variants(questionId: string, a: UserAnswers, pass: Pass): Array<string | string[]> {
-  const all = variantsFull(questionId, a);
-  if (pass === "A") return questionId === "taetigkeit" || questionId === "alter" ? all : all.slice(0, 1);
-  return questionId === "taetigkeit" ? all.slice(0, 1) : all;
-}
-
-function variantsFull(questionId: string, a: UserAnswers): Array<string | string[]> {
-  const opts = getVisibleOptions(questionId, a);
+  const eff = effectiveAnswers(a);
+  const opts = getVisibleOptions(questionId, eff);
   opts.forEach((o) => seenOptions.add(`${questionId}:${o.id}`));
   const ids = opts.map((o) => o.id);
   const q = questionsMap[questionId];
-  if (!q.multiSelect) {
-    // Verlaufsrelevante Einzelauswahl vollständig, sonst zwei Varianten
-    if (["wohnen", "wohnen_u18"].includes(questionId)) return ids;
-    if (["einkommen", "einkommen_familie"].includes(questionId)) return ids.filter((x) => ["Finanzen_regelmäßig-gut", "Finanzen_regelmäßig-knapp", "KeineAngabe", "Unbekannt"].includes(x));
-    return ids.slice(0, 2);
+  if (questionId === "thema") return pass === "A" ? ids : ids;
+  if (questionId === "anliegen") return pass === "A" ? ids : ids.filter((x) => PATH_RELEVANT.includes(x));
+  if (questionId === "alter") return ids;
+  if (questionId === "taetigkeit") {
+    if (pass === "B") return [[ids[0]]];
+    const out: string[][] = ids.map((x) => [x]);
+    if (ids.length > 1) out.push([ids[0], ids[ids.length - 1]]);
+    return out;
   }
-  const nonExclusive = opts.filter((o) => !o.exclusive).map((o) => o.id);
-  const exclusive = opts.filter((o) => o.exclusive).map((o) => o.id);
+  if (pass === "A") {
+    // Durchlauf A: übrige Fragen mit der ersten sichtbaren Antwort
+    return [q.multiSelect ? [ids[0]] : ids[0]];
+  }
+  if (!q.multiSelect) {
+    if (questionId === "staatsangehoerigkeit") return ids.slice(0, 2);
+    if (questionId === "wohnen_ohne") return [ids[0], ids[ids.length - 1]];
+    if (questionId === "gesundheit_art") return [ids[0], "KeineAngabe"];
+    return ids;
+  }
   switch (questionId) {
-    case "taetigkeit": {
-      // jede Tätigkeit einzeln und jede Zweierkombination
-      const out: string[][] = ids.map((x) => [x]);
-      for (let i = 0; i < ids.length; i++) for (let j = i + 1; j < ids.length; j++) out.push([ids[i], ids[j]]);
-      return out;
-    }
     case "haushalt":
-      return [["Haushalt_Allein"], ["Haushalt_Partner", "Haushalt_Kinder_U6"], ["Haushalt_Kinder_6_17"], ["Haushalt_Erwachsene"]].filter((v) => v.every((x) => ids.includes(x)));
-    case "gesundheit":
-      return [["Beeinträchtigung_Nein"], ["Beeinträchtigung_Psychisch", "Beeinträchtigung_Chronisch"], ["KeineAngabe"]];
-    case "herausforderungen":
-      return [["Nichts"], ["Herausforderung_Deutschland"], nonExclusive.slice(0, 3)];
-    case "wuensche":
-      return [[], nonExclusive.slice(0, 2)];
+      return [["Haushalt_Allein"], ["Haushalt_Partner", "Haushalt_Kinder_U6"], ["Haushalt_Kinder_6_17"], ["Haushalt_Schwanger"]]
+        .filter((v) => v.every((x) => ids.includes(x)));
+    case "leistungen":
+      return [[ids.find((x) => x.startsWith("Leistung_") && x !== "Leistung_Keine")!], ["Leistung_Keine"]].filter((v) => v[0]);
     default:
-      return [nonExclusive.length ? [nonExclusive[0]] : [exclusive[0]], ...(exclusive.length ? [[exclusive[0]]] : [])];
+      return [[ids[0]]];
   }
 }
 
 function walk(a: UserAnswers, depth: number, pass: Pass) {
   if (errors.length > 20) return;
   const p = computePath(a);
-  if (depth > 20 || p.steps.length > 20) { errors.push(`Pfad zu lang: ${JSON.stringify(a)}`); return; }
+  const eff = effectiveAnswers(a);
+  if (depth > 20 || p.steps.length > 12) { errors.push(`Pfad zu lang (${p.steps.length}): ${JSON.stringify(a)}`); return; }
+  const implied = impliedAnswers(a);
   p.steps.forEach((s) => {
     seenQuestions.add(s.questionId);
     if (!sectionIds.has(s.section)) errors.push(`${s.questionId} ohne gültigen Abschnitt`);
-    const visible = new Set(getVisibleOptions(s.questionId, a).map((o) => o.id));
+    if (implied[s.questionId] !== undefined) errors.push(`${s.questionId} wird gefragt, obwohl die Antwort aus dem Anliegen folgt: ${JSON.stringify(a)}`);
+    const visible = new Set(getVisibleOptions(s.questionId, eff).map((o) => o.id));
     if (visible.size === 0) errors.push(`${s.questionId} ohne sichtbare Option bei ${JSON.stringify(a)}`);
     const v = a[s.questionId];
     (Array.isArray(v) ? v : v ? [v] : []).forEach((x) => { if (!visible.has(x)) errors.push(`${s.questionId}: Antwort ${x} nicht sichtbar bei ${JSON.stringify(a)}`); });
   });
   if (p.complete) {
     paths++;
-    if (paths % 250 === 0) samples.push(a);
+    longest = Math.max(longest, p.steps.length);
+    lengths.push(p.steps.length);
+    if (paths % 400 === 0) samples.push(a);
+    const ids = p.steps.map((s) => s.questionId);
+    // Akute Not: nach Thema, Anliegen und Alter ist Schluss
+    if (isAkut(a) && ids.join("|") !== "thema|anliegen|alter") errors.push(`Akute Not, aber Pfad ${ids.join(", ")}`);
     // nextQuestionId führt durch denselben Pfad, Antworten der Mehrfachauswahl
     // werden wie in der Kartenoberfläche erst beim Wechsel mitgegeben
-    const ids = p.steps.map((s) => s.questionId);
     let partial: UserAnswers = {};
     for (let i = 0; i < ids.length; i++) {
       const next = nextQuestionId(ids[i], partial, a[ids[i]]);
@@ -99,42 +114,51 @@ function walk(a: UserAnswers, depth: number, pass: Pass) {
       if (next !== expected) { errors.push(`nextQuestionId nach ${ids[i]}: ${next} statt ${expected} bei ${JSON.stringify(a)}`); break; }
       partial = { ...partial, [ids[i]]: a[ids[i]] };
     }
-    const active = Object.keys(getActiveAnswers({ ...a, verwaist: "x" }));
-    if (active.join("|") !== ids.join("|")) errors.push(`getActiveAnswers weicht ab bei ${JSON.stringify(a)}`);
+    const active = getActiveAnswers({ ...a, verwaist: "x" });
+    const expectedKeys = [...ids, ...p.assumed.map((x) => x.questionId), ...(p.assumed.length ? [ASSUMED_KEY] : [])];
+    if (Object.keys(active).join("|") !== expectedKeys.join("|")) errors.push(`getActiveAnswers weicht ab bei ${JSON.stringify(a)}`);
+    p.assumed.forEach((x) => { if (JSON.stringify(active[x.questionId]) !== JSON.stringify(x.value)) errors.push(`Annahme ${x.questionId} fehlt in getActiveAnswers`); });
     return;
   }
   const q = p.current!.questionId;
   for (const v of variants(q, a, pass)) walk({ ...a, [q]: v }, depth + 1, pass);
 }
 
-for (const age of AGE_GROUPS) {
-  seenOptions.add(`alter:${age}`);
-  walk({ alter: age }, 0, "A");
-  walk({ alter: age }, 0, "B");
-}
+walk({}, 0, "A");
+walk({}, 0, "B");
+seenOptions.add("anliegen:any");
 
 for (const q of getAllQuestions()) {
   if (!seenQuestions.has(q.id)) errors.push(`Frage ${q.id} kommt in keinem Pfad vor`);
 }
 
-// Nachträglich geändertes Alter: abhängige Antworten werden bereinigt
+// Nachträglich geändertes Thema oder Alter: abhängige Antworten werden bereinigt
 let sanitized = 0;
 for (const a of samples) {
-  for (const age of AGE_GROUPS) {
-    const b = sanitizeAnswers({ ...a, alter: age });
+  const changes: UserAnswers[] = [
+    ...AGE_GROUPS.map((age) => ({ ...a, alter: age })),
+    ...THEMA_DEFS.map((t) => ({ ...a, thema: t.id })),
+  ];
+  for (const changed of changes) {
+    const b = sanitizeAnswers(changed);
     sanitized++;
+    const eff = effectiveAnswers(b);
     for (const s of computePath(b).steps) {
-      const visible = new Set(getVisibleOptions(s.questionId, b).map((o) => o.id));
+      const visible = new Set(getVisibleOptions(s.questionId, eff).map((o) => o.id));
       const v = b[s.questionId];
-      (Array.isArray(v) ? v : v ? [v] : []).forEach((x) => { if (!visible.has(x)) errors.push(`sanitizeAnswers: ${s.questionId}=${x} bleibt sichtbar ungültig (${age})`); });
+      (Array.isArray(v) ? v : v ? [v] : []).forEach((x) => { if (!visible.has(x)) errors.push(`sanitizeAnswers: ${s.questionId}=${x} bleibt sichtbar ungültig`); });
     }
     const cur = computePath(b).current;
     if (cur) nextSectionAfter(cur.questionId, b);
   }
 }
-// Jede Option muss für irgendeine Altersgruppe und Antwortlage sichtbar sein
+
+// Jedes Anliegen kommt in Durchlauf A vor, jede Option für irgendeine Lage
+for (const id of Object.keys(ANLIEGEN_BY_ID)) if (!seenOptions.has(`anliegen:${id}`)) errors.push(`Anliegen ${id} wird nie angezeigt`);
 const unseen = getAllQuestions().flatMap((q) => q.options.filter((o) => !seenOptions.has(`${q.id}:${o.id}`)).map((o) => `${q.id}:${o.id}`));
 unseen.forEach((x) => errors.push(`Option ${x} wird nie angezeigt`));
 
 if (errors.length) { console.error(errors.slice(0, 25).join("\n")); process.exit(1); }
-console.log(`OK: ${paths} vollständige Pfade geprüft, alle ${seenQuestions.size} Fragen und ${seenOptions.size} Optionen erreichbar, ${sanitized} Altersänderungen sauber bereinigt.`);
+const sorted = [...lengths].sort((x, y) => x - y);
+const median = sorted[Math.floor(sorted.length / 2)];
+console.log(`OK: ${paths} vollständige Pfade geprüft (Median ${median}, längster ${longest} Fragen), alle ${seenQuestions.size} Fragen und ${seenOptions.size - 1} Optionen erreichbar, ${sanitized} Änderungen von Thema oder Alter sauber bereinigt.`);

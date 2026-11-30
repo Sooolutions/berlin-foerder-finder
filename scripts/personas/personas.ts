@@ -21,9 +21,16 @@ export type Alter = "U18" | "18-24" | "25-34" | "35-49" | "50-64" | "65plus";
 export type Haushalt = "Partner" | "Kinder_U6" | "Kinder_6_17" | "Schwanger";
 export type Leistung =
   | "Bürgergeld" | "Arbeitslosengeld" | "Wohngeld" | "BAföG" | "BAB"
-  | "Kindergeld" | "Kinderzuschlag" | "Rente" | "Grundsicherung" | "AsylbLG";
+  | "Kindergeld" | "Kinderzuschlag" | "Rente" | "Grundsicherung" | "AsylbLG"
+  | "Unterhaltsvorschuss" | "Elterngeld";
 
 export interface PersonaProfil {
+  /**
+   * Wichtigstes Anliegen, wie die Person es im Fragebogen wählen würde
+   * (Options-id aus src/questionnaire/anliegen.ts). Seit dem Umbau nach dem
+   * Facettenmodell (30. November 2026) beginnt der Fragebogen damit.
+   */
+  anliegen: string;
   alter: Alter;
   staatsangehoerigkeit: "Deutsch" | "EU" | "Ukrainisch" | "Türkisch" | "Syrisch" | "Drittstaat";
   /** Oberbegriffe, höchstens zwei, wichtigste zuerst */
@@ -76,6 +83,7 @@ export const PERSONAS: Persona[] = [
     name: "Studentin, 21, WG, knapp bei Kasse",
     beschreibung: "Studiert im dritten Semester, bezieht noch kein BAföG, Prüfungsstress.",
     profil: {
+      anliegen: "Anliegen_GeldBildung",
       alter: "18-24", staatsangehoerigkeit: "Deutsch", taetigkeiten: ["Studium"],
       bedarfe: ["Studium_Finanzen", "Studium_Psyche"], haushalt: [], wohnen: "WG",
       einkommen: "Finanzen_regelmäßig-knapp", leistungen: [], gesundheit: [], gesundheitBedarfe: [],
@@ -89,6 +97,7 @@ export const PERSONAS: Persona[] = [
     name: "Alleinerziehende Mutter, 31, Teilzeit, Kind unter 6",
     beschreibung: "Arbeitet 25 Stunden, Geld reicht kaum, bezieht nur Kindergeld.",
     profil: {
+      anliegen: "Anliegen_GeldFamilie",
       alter: "25-34", staatsangehoerigkeit: "Deutsch", taetigkeiten: ["Arbeiten"],
       bedarfe: ["Arbeiten_Vereinbarkeit", "Arbeiten_Vergütung"], haushalt: ["Kinder_U6"], wohnen: "Miete",
       einkommen: "Finanzen_regelmäßig-knapp", leistungen: ["Kindergeld"], gesundheit: [], gesundheitBedarfe: [],
@@ -101,6 +110,7 @@ export const PERSONAS: Persona[] = [
     name: "Syrer, 41, arbeitssuchend, Familie mit Schulkindern",
     beschreibung: "Seit drei Jahren in Berlin, Bürgergeld, Berufsabschluss aus Syrien nicht anerkannt.",
     profil: {
+      anliegen: "Anliegen_Anerkennung",
       alter: "35-49", staatsangehoerigkeit: "Syrisch", taetigkeiten: ["Arbeitssuchend"],
       bedarfe: ["Arbeitssuche_Beratung", "Arbeitssuche_Qualifizierung"], haushalt: ["Partner", "Kinder_6_17"], wohnen: "Miete",
       einkommen: "Finanzen_regelmäßig-knapp", leistungen: ["Bürgergeld", "Kindergeld"], gesundheit: [], gesundheitBedarfe: [],
@@ -113,6 +123,7 @@ export const PERSONAS: Persona[] = [
     name: "Rentnerin, 74, allein, kleine Rente",
     beschreibung: "Mietwohnung, Rente reicht kaum, seit dem Tod des Mannes viel allein.",
     profil: {
+      anliegen: "Anliegen_GeldReichtNicht",
       alter: "65plus", staatsangehoerigkeit: "Deutsch", taetigkeiten: ["Rente"],
       bedarfe: ["Rente_Sozial", "Rente_Finanzen"], haushalt: [], wohnen: "Miete",
       einkommen: "Finanzen_regelmäßig-knapp", leistungen: ["Rente"], gesundheit: [], gesundheitBedarfe: [],
@@ -125,6 +136,7 @@ export const PERSONAS: Persona[] = [
     name: "Schüler, 13, Lernschwierigkeiten, Familie mit wenig Geld",
     beschreibung: "Lebt bei den Eltern, Noten in Mathe und Deutsch kritisch.",
     profil: {
+      anliegen: "Anliegen_Schule",
       alter: "U18", staatsangehoerigkeit: "Deutsch", taetigkeiten: ["Schule"],
       bedarfe: ["Schule_Lernschwierigkeit"], haushalt: [], wohnen: "Wohnen_Familie",
       einkommen: "Finanzen_regelmäßig-knapp", leistungen: ["Kindergeld"], gesundheit: [], gesundheitBedarfe: [],
@@ -137,6 +149,7 @@ export const PERSONAS: Persona[] = [
     name: "Pflegende Tochter, 56, Vollzeit, Mutter mit Pflegegrad",
     beschreibung: "Arbeitet Vollzeit und pflegt die Mutter, kommt finanziell zurecht.",
     profil: {
+      anliegen: "Anliegen_Pflege",
       alter: "50-64", staatsangehoerigkeit: "Deutsch", taetigkeiten: ["Arbeiten", "Pflege"],
       bedarfe: ["Pflege_Vereinbarkeit", "Pflege_Informationen", "Arbeiten_Gesundheit"], haushalt: [], wohnen: "Miete",
       einkommen: "Finanzen_regelmäßig-gut", leistungen: [], gesundheit: [], gesundheitBedarfe: [],
@@ -150,6 +163,7 @@ export const PERSONAS: Persona[] = [
     name: "Wohnungsloser Mann, 44, schläft draußen",
     beschreibung: "Seit zwei Monaten ohne Wohnung, kein Einkommen, keine Leistungen.",
     profil: {
+      anliegen: "Anliegen_KeinSchlafplatz",
       alter: "35-49", staatsangehoerigkeit: "Deutsch", taetigkeiten: ["Arbeitssuchend"],
       bedarfe: ["Arbeitssuche_Beratung"], haushalt: [], wohnen: "Prekär", ohne: "Ohne_Öffentlich",
       einkommen: "Finanzen_Prekär", leistungen: [], gesundheit: [], gesundheitBedarfe: [],
@@ -162,6 +176,7 @@ export const PERSONAS: Persona[] = [
     name: "Student, 27, Depression, BAföG",
     beschreibung: "Masterstudium, diagnostizierte Depression, sucht Therapieplatz, Geld knapp.",
     profil: {
+      anliegen: "Anliegen_Psyche",
       alter: "25-34", staatsangehoerigkeit: "Deutsch", taetigkeiten: ["Studium"],
       bedarfe: ["Studium_Psyche", "Studium_Finanzen"], haushalt: [], wohnen: "WG",
       einkommen: "Finanzen_regelmäßig-knapp", leistungen: ["BAföG"], gesundheit: ["Beeinträchtigung_Psychisch"],
@@ -175,6 +190,7 @@ export const PERSONAS: Persona[] = [
     name: "Ukrainerin, 29, Kleinkind, neu in Berlin",
     beschreibung: "Seit einem Jahr in Berlin, betreut ihr Kind zu Hause, Bürgergeld, will Deutsch lernen.",
     profil: {
+      anliegen: "Anliegen_Deutsch",
       alter: "25-34", staatsangehoerigkeit: "Ukrainisch", taetigkeiten: ["Familie"],
       bedarfe: ["Familie_Angebote", "Familie_Finanzierung"], haushalt: ["Kinder_U6"], wohnen: "Miete",
       einkommen: "Finanzen_regelmäßig-knapp", leistungen: ["Bürgergeld", "Kindergeld"], gesundheit: [], gesundheitBedarfe: [],
@@ -187,6 +203,7 @@ export const PERSONAS: Persona[] = [
     name: "Gründerin, 30, Businessplan in Arbeit",
     beschreibung: "Lebt von Ersparnissen, will ein Unternehmen gründen und sucht Finanzierung.",
     profil: {
+      anliegen: "Anliegen_Gruendung",
       alter: "25-34", staatsangehoerigkeit: "Deutsch", taetigkeiten: ["Gründung"],
       bedarfe: ["Gründung_Finanzierung", "Gründung_Beratung", "Gründung_Businessplan"], haushalt: [], wohnen: "Miete",
       einkommen: "Finanzen_Ersparnisse", leistungen: [], gesundheit: [], gesundheitBedarfe: [],
@@ -200,6 +217,7 @@ export const PERSONAS: Persona[] = [
     name: "Auszubildender, 19, erste eigene Wohnung",
     beschreibung: "Ausbildung zum Elektriker, Ausbildungsvergütung reicht nicht für die Miete.",
     profil: {
+      anliegen: "Anliegen_GeldBildung",
       alter: "18-24", staatsangehoerigkeit: "Deutsch", taetigkeiten: ["Ausbildung"],
       bedarfe: ["Ausbildung_Finanzen"], haushalt: [], wohnen: "Miete",
       einkommen: "Finanzen_regelmäßig-knapp", leistungen: [], gesundheit: [], gesundheitBedarfe: [],
@@ -212,6 +230,7 @@ export const PERSONAS: Persona[] = [
     name: "Erwerbsgeminderter Mann, 57, chronisch krank",
     beschreibung: "Kann nach schwerer Erkrankung nicht mehr arbeiten, Antrag auf Erwerbsminderungsrente offen.",
     profil: {
+      anliegen: "Anliegen_LeistungBeantragen",
       alter: "50-64", staatsangehoerigkeit: "Deutsch", taetigkeiten: ["Erwerbsunfähig"],
       bedarfe: ["Erwerbsunfähig_Finanzen", "Erwerbsunfähig_Behörden"], haushalt: ["Partner"], wohnen: "Miete",
       einkommen: "Finanzen_regelmäßig-knapp", leistungen: [], gesundheit: ["Beeinträchtigung_Chronisch"],
@@ -224,6 +243,7 @@ export const PERSONAS: Persona[] = [
     name: "Vater, 38, drei Kinder, Alleinverdiener",
     beschreibung: "Paar mit drei Kindern, ein Gehalt, Kosten steigen schneller als der Lohn.",
     profil: {
+      anliegen: "Anliegen_GeldFamilie",
       alter: "35-49", staatsangehoerigkeit: "Deutsch", taetigkeiten: ["Arbeiten"],
       bedarfe: ["Arbeiten_Vergütung"], haushalt: ["Partner", "Kinder_U6", "Kinder_6_17"], wohnen: "Miete",
       einkommen: "Finanzen_regelmäßig-knapp", leistungen: ["Kindergeld"], gesundheit: [], gesundheitBedarfe: [],
@@ -236,6 +256,7 @@ export const PERSONAS: Persona[] = [
     name: "Jugendliche, 17, Wohngruppe, beginnt Ausbildung",
     beschreibung: "Lebt in einer Wohngruppe der Jugendhilfe und zieht bald aus.",
     profil: {
+      anliegen: "Anliegen_WohnungFinden",
       alter: "U18", staatsangehoerigkeit: "Deutsch", taetigkeiten: ["Ausbildung"],
       bedarfe: ["Ausbildung_Finanzen", "Ausbildung_Perspektive"], haushalt: [], wohnen: "Betreuung",
       einkommen: "Finanzen_Behörde", leistungen: [], gesundheit: [], gesundheitBedarfe: [],
@@ -248,6 +269,7 @@ export const PERSONAS: Persona[] = [
     name: "Schwangere, 20, wohnt bei den Eltern, ohne Ausbildung",
     beschreibung: "Ungeplant schwanger, kein eigenes Einkommen, weiß nicht, wie es weitergeht.",
     profil: {
+      anliegen: "Anliegen_KindKommt",
       alter: "18-24", staatsangehoerigkeit: "Deutsch", taetigkeiten: ["Übergang"],
       bedarfe: ["Übergang_Finanzen", "Übergang_Beratung"], haushalt: ["Schwanger"], wohnen: "Wohnen_Familie",
       einkommen: "Finanzen_Prekär", leistungen: [], gesundheit: [], gesundheitBedarfe: [],
@@ -260,6 +282,7 @@ export const PERSONAS: Persona[] = [
     name: "Rentner, 68, Eigentum, sucht Aufgabe",
     beschreibung: "Finanziell abgesichert, lebt mit Partnerin im eigenen Haus, möchte sich engagieren.",
     profil: {
+      anliegen: "Anliegen_Engagement",
       alter: "65plus", staatsangehoerigkeit: "Deutsch", taetigkeiten: ["Rente"],
       bedarfe: ["Rente_Ehrenamt", "Rente_Weiterentwicklung"], haushalt: ["Partner"], wohnen: "Eigentum",
       einkommen: "Finanzen_regelmäßig-gut", leistungen: ["Rente"], gesundheit: [], gesundheitBedarfe: [],
@@ -273,6 +296,7 @@ export const PERSONAS: Persona[] = [
     name: "Arbeitssuchende, 33, ALG I, will sich weiterbilden",
     beschreibung: "Nach Kündigung arbeitslos, bezieht Arbeitslosengeld, lebt mit Partner.",
     profil: {
+      anliegen: "Anliegen_Weiterbildung",
       alter: "25-34", staatsangehoerigkeit: "Deutsch", taetigkeiten: ["Arbeitssuchend"],
       bedarfe: ["Arbeitssuche_Bewerbung", "Arbeitssuche_Qualifizierung"], haushalt: ["Partner"], wohnen: "Miete",
       einkommen: "Finanzen_regelmäßig-knapp", leistungen: ["Arbeitslosengeld"], gesundheit: [], gesundheitBedarfe: [],
@@ -287,6 +311,7 @@ export const PERSONAS: Persona[] = [
     name: "Kleinstselbstständiger, 52, Einnahmen eingebrochen",
     beschreibung: "Betreibt einen kleinen Laden, Umsatz stark gesunken, Schulden beim Finanzamt.",
     profil: {
+      anliegen: "Anliegen_Schulden",
       alter: "50-64", staatsangehoerigkeit: "Türkisch", taetigkeiten: ["Selbstständig"],
       bedarfe: ["Selbstständig_Finanzierung", "Selbstständig_RechtSteuern"], haushalt: ["Partner"], wohnen: "Miete",
       einkommen: "Finanzen_Prekär", leistungen: [], gesundheit: [], gesundheitBedarfe: [],

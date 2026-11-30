@@ -25,13 +25,14 @@
  */
 import * as fs from "fs";
 import type { UserAnswers } from "../src/context/QuestionnaireContext";
-import { buildReasonGroups, diversify, getAgeRange, nearDuplicateKey, rankFundings } from "../src/utils/answerMappingUtils";
+import { buildReasonGroups, diversify, getActiveAnswers, getAgeRange, nearDuplicateKey, rankFundings } from "../src/utils/answerMappingUtils";
 import { personaAnswers } from "./personas/answers";
 import { PERSONAS, type Erwartung } from "./personas/personas";
 
 type Offer = {
   id: string; title: string; organization?: string | null; tags: string[] | null;
   min_age?: number | null; max_age?: number | null; district?: string[] | null; relevanceScore?: number;
+  bedarf_primaer?: string | null; bedarf_sekundaer?: string[] | null;
 };
 
 const args = process.argv.slice(2);
@@ -44,7 +45,7 @@ async function loadOffers(): Promise<Offer[]> {
   const { supabase } = await import("../src/integrations/supabase/client");
   const { data, error } = await supabase
     .from("funding")
-    .select("id, title, organization, tags, min_age, max_age, district, funding_type, benefit_type, requires_benefits")
+    .select("id, title, organization, tags, min_age, max_age, district, funding_type, benefit_type, requires_benefits, bedarf_primaer, bedarf_sekundaer")
     .order("title");
   if (error || !data) throw new Error(`Supabase: ${error?.message ?? "keine Daten"}`);
   if (args.includes("--save-snapshot")) {
@@ -85,7 +86,8 @@ async function main() {
   const results: PersonaErgebnis[] = PERSONAS.map((persona) => {
     persona.erwartet.forEach((p) => checkPattern(p, persona.id));
     persona.nichtErwartet?.forEach((p) => checkPattern(p, persona.id));
-    const answers = personaAnswers(persona.profil);
+    // Wie auf der Ergebnisseite: nur der durchlaufene Pfad, ergänzt um die Annahmen aus dem Anliegen
+    const answers = getActiveAnswers(personaAnswers(persona.profil));
     const ranked = rankFundings(serverAgeFilter(offers, persona.profil.alter), answers) as Offer[];
     const visible = visibleOnResultsPage(ranked, answers);
     const seenKeys = new Set<string>();

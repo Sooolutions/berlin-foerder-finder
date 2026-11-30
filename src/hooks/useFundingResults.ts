@@ -26,6 +26,10 @@ export interface Funding {
   district?: string[] | null;
   benefit_type?: string | null;
   requires_benefits?: string[] | null;
+  /** Hauptzweck nach dem Facettenmodell (Wert aus public.vokabular, Facette bedarf) */
+  bedarf_primaer?: string | null;
+  /** Höchstens zwei Nebenbedarfe */
+  bedarf_sekundaer?: string[] | null;
   /** Begründung aus den Leistungsangaben, gesetzt von rankFundings */
   benefitReason?: "bekommst" | "ausgeschlossen" | "zusaetzlich" | "voraussetzung" | "voraussetzung_fehlt";
   relevanceScore?: number;

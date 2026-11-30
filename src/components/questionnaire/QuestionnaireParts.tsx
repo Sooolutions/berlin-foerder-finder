@@ -17,13 +17,15 @@ export const KICKER = 'var(--md-kicker)';
 
 /** Jeder Abschnitt hat seine eigene Farbe, sie zieht sich durch Karte, Auswahl und Fortschritt */
 export const SECTION_COLORS: Record<string, string> = {
+  anliegen: '#6d4ce6',
   person: '#2f5bea',
   zuhause: '#0e8a8f',
   geld: '#b07600',
   gesundheit: '#138a5b',
-  anliegen: '#6d4ce6',
-  wuensche: '#d23c7f',
 };
+
+/** Farbe für akute Not: Zugang „Ich brauche heute Hilfe“ und schnelles Verlassen */
+export const NOTFALL = '#b42318';
 export const sectionColor = (id?: string | null) => (id && SECTION_COLORS[id]) || '#2f5bea';
 
 /** Akzent der Seite, auf der man gerade ist, gesetzt über --q-accent */
@@ -117,10 +119,48 @@ export const InfoButton = ({ text, resetKey, size = 38 }: { text: string; resetK
 };
 
 /* ------------------------------------------------------------------ *
+ * Schnell verlassen, bei Gewalt im Fragebogen und auf der Ergebnisseite
+ * ------------------------------------------------------------------ */
+/**
+ * Ersetzt die Seite durch eine neutrale Suchseite, ohne dass „Zurück“ hierher
+ * führt, und löscht die Antworten in diesem Browserfenster.
+ */
+export const quickExitNow = () => {
+  try {
+    sessionStorage.clear();
+  } catch {
+    // ohne Speicher gibt es nichts zu löschen
+  }
+  window.location.replace('https://www.google.de/');
+};
+
+export const QuickExit = ({ compact = false }: { compact?: boolean }) => (
+  <button
+    type="button"
+    onClick={quickExitNow}
+    className="md-press"
+    title={tr('Verlässt die Seite sofort und löscht deine Antworten')}
+    style={{
+      border: 0,
+      background: NOTFALL,
+      color: '#fff',
+      font: `700 ${compact ? 13 : 14}px ${FONT}`,
+      padding: compact ? '7px 13px' : '9px 16px',
+      borderRadius: 99,
+      cursor: 'pointer',
+      whiteSpace: 'nowrap',
+      flex: 'none',
+    }}
+  >
+    {tr('Schnell verlassen')}
+  </button>
+);
+
+/* ------------------------------------------------------------------ *
  * Einstieg vor der ersten Frage
  * ------------------------------------------------------------------ */
 export const IntroOverlay = ({ onStart, inline = false }: { onStart: () => void; inline?: boolean }) => {
-  const points = [tr('Rund zwei Minuten'), tr('Keine Anmeldung, keine Namen, keine Kontaktdaten')];
+  const points = [tr('Rund eine Minute'), tr('Keine Anmeldung, keine Namen, keine Kontaktdaten')];
   return (
     <div
       role="dialog"

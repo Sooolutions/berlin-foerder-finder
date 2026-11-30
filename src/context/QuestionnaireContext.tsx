@@ -2,10 +2,11 @@ import React, { createContext, useContext, useState, useEffect, ReactNode } from
 import { FIRST_QUESTION_ID, nextStep, sanitizeAnswers } from "@/questionnaire/flow";
 import { resetSectionTracking, trackSection } from "@/questionnaire/tracking";
 
-// v3: neuer Fragebogen mit eigenen Frage-ids (November 2026). Der neue
-// Schlüssel verhindert, dass alte Sitzungsdaten falsch gelesen werden.
-const QUESTIONNAIRE_ANSWERS_KEY = "questionnaireAnswers_v3";
-const QUESTIONNAIRE_HISTORY_KEY = "questionnaireHistory_v3";
+// v4: Fragebogen nach dem Facettenmodell mit Thema und Anliegen (30. November
+// 2026). Der neue Schlüssel verhindert, dass alte Sitzungsdaten falsch
+// gelesen werden.
+const QUESTIONNAIRE_ANSWERS_KEY = "questionnaireAnswers_v4";
+const QUESTIONNAIRE_HISTORY_KEY = "questionnaireHistory_v4";
 
 /** Gespeicherte Antworten je Frage, als Options-ids (siehe questionnaireData.ts). */
 export type UserAnswers = Record<string, string | string[]>;

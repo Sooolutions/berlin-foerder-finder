@@ -5,14 +5,17 @@ import type { SectionId } from "@/questionnaire/flow";
  *
  * Erreicht jemand einen neuen Abschnitt des Fragebogens, wird ein virtueller
  * Seitenaufruf /questionnaire/<abschnitt> an Vercel Web Analytics gemeldet.
- * Im Dashboard ergibt sich daraus der Trichter
+ * Im Dashboard ergibt sich daraus der Trichter (seit dem Umbau nach dem
+ * Facettenmodell, 30. November 2026)
  *   /questionnaire (geöffnet) → /questionnaire/start (Einführung bestätigt)
- *   → /questionnaire/person (Alter beantwortet) → /questionnaire/zuhause
- *   → /questionnaire/geld → /questionnaire/gesundheit → /questionnaire/anliegen
- *   → /questionnaire/wuensche → /results.
- * Abschnitte, die für jemanden entfallen (etwa Geld für Jugendliche in
- * Einrichtungen), fehlen in dessen Durchlauf. Wer einen unterbrochenen
- * Durchlauf fortsetzt, meldet zusätzlich einmal /questionnaire/fortsetzen.
+ *   → /questionnaire/anliegen (Thema gewählt) → /questionnaire/person
+ *   → /questionnaire/zuhause → /questionnaire/geld → /questionnaire/gesundheit
+ *   → /results.
+ * Abschnitte, die für jemanden entfallen (etwa Geld für Jugendliche oder alles
+ * nach dem Alter bei akuter Not), fehlen in dessen Durchlauf. Wer einen
+ * unterbrochenen Durchlauf fortsetzt, meldet zusätzlich einmal
+ * /questionnaire/fortsetzen, wer vorzeitig zu den Ergebnissen springt,
+ * /questionnaire/frueh.
  *
  * Übermittelt wird nur der Name des Abschnitts, nie eine Antwort. Es werden
  * keine Cookies gesetzt, die Verarbeitung ist durch den bestehenden Abschnitt
@@ -25,9 +28,9 @@ import type { SectionId } from "@/questionnaire/flow";
  * @vercel/analytics, Funktion pageview). Eigene Ereignisse (track) sind im
  * Hobby-Tarif nicht verfügbar, Seitenaufrufe schon.
  */
-export type TrackedSection = SectionId | "start" | "fortsetzen";
+export type TrackedSection = SectionId | "start" | "fortsetzen" | "frueh";
 
-const TRACKED_KEY = "questionnaireTracked_v3";
+const TRACKED_KEY = "questionnaireTracked_v4";
 
 const readReported = (): TrackedSection[] => {
   try {

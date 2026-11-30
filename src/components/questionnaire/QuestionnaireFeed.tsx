@@ -1,17 +1,18 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { motion, useReducedMotion, type PanInfo } from 'framer-motion';
 import { useLocation, useNavigate } from 'react-router-dom';
-import { ArrowLeft, ArrowRight } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Baby, Briefcase, Globe, HeartPulse, Home, MoreHorizontal, Siren, Wallet, type LucideIcon } from 'lucide-react';
 import { useQuestionnaire, type UserAnswers } from '@/context/QuestionnaireContext';
-import { getOptionLabel, getQuestionData, getQuestionText, getVisibleOptions } from '@/data/questionnaireData';
+import { getOptionLabel, getQuestionData, getQuestionText, splitOptions, type AnswerOption } from '@/data/questionnaireData';
 import { getQuestionInfo } from '@/data/questionInfo';
-import { computePath, nextSectionAfter, sanitizeAnswers, SECTIONS, type SectionId } from '@/questionnaire/flow';
+import { anliegenOf } from '@/questionnaire/anliegen';
+import { computePath, effectiveAnswers, nextSectionAfter, resultsReachable, sanitizeAnswers, SECTIONS, type SectionId } from '@/questionnaire/flow';
 import { trackSection } from '@/questionnaire/tracking';
 import { getLang, tr } from '@/i18n/LanguageContext';
 import { useFundingPool } from '@/hooks/useFundingResults';
 import { arrangeResults, countAdditionalBenefits, getActiveAnswers, rankFundings } from '@/utils/answerMappingUtils';
 import {
-  DFONT, FONT, iconButton, InfoButton, IntroOverlay, QA, QTINT, ResumePanel, SectionFeedback, sectionColor, sectionFeedbackText,
+  DFONT, FONT, iconButton, InfoButton, IntroOverlay, NOTFALL, QA, QTINT, QuickExit, ResumePanel, SectionFeedback, sectionColor, sectionFeedbackText,
 } from './QuestionnaireParts';
 
 /**
@@ -31,7 +32,14 @@ import {
  * jemand eine frühere Antwort, bereinigt sanitizeAnswers abhängige Antworten,
  * die nicht mehr passen, und das Band baut sich neu auf.
  *
- * Ab dem dritten Abschnitt kann man jederzeit zu den Ergebnissen springen.
+ * Seit dem Umbau nach dem Facettenmodell (30. November 2026) beginnt der
+ * Fragebogen mit Thema und Anliegen. Einzelauswahl führt nach einer kurzen
+ * Bestätigung sofort weiter, ebenso ausschließende Antworten einer
+ * Mehrfachauswahl wie „Ich lebe allein“. Seltene Antworten liegen hinter
+ * „Etwas anderes“, Zahlentasten wählen Antworten am Rechner.
+ *
+ * Sobald Thema, Anliegen und Alter feststehen, kann man jederzeit zu den
+ * Ergebnissen springen.
  *
  * Fortsetzen: Die Antworten liegen im sessionStorage. Wer im selben
  * Browserfenster zurückkommt, sieht statt der Einführung die Wahl zwischen
@@ -47,108 +55,250 @@ import {
 const asList = (v?: string | string[]) => (Array.isArray(v) ? v : v ? [v] : []);
 const isRtl = () => typeof document !== 'undefined' && document.documentElement.dir === 'rtl';
 
-/** Ab diesem Abschnitt (0 = erster) gibt es den Weg direkt zu den Ergebnissen */
-const EARLY_OUT_FROM = 2;
 const GAP = 24;
 
 /* ------------------------------------------------------------------ *
  * Antwortoption
  * ------------------------------------------------------------------ */
+
+/** Symbole der Themenkacheln */
+const OPTION_ICONS: Record<string, LucideIcon> = {
+  wallet: Wallet,
+  home: Home,
+  briefcase: Briefcase,
+  baby: Baby,
+  heart: HeartPulse,
+  globe: Globe,
+  more: MoreHorizontal,
+  siren: Siren,
+};
+
 const OptionButton = ({
-  label, selected, multi, disabled, onClick,
-}: { label: string; selected: boolean; multi: boolean; disabled: boolean; onClick: () => void }) => (
+  label, selected, multi, disabled, onClick, icon,
+}: { label: string; selected: boolean; multi: boolean; disabled: boolean; onClick: () => void; icon?: string }) => {
+  const Icon = icon ? OPTION_ICONS[icon] : undefined;
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      disabled={disabled}
+      aria-pressed={selected}
+      className="md-option"
+      style={{
+        display: 'flex',
+        alignItems: 'center',
+        gap: 12,
+        minHeight: 52,
+        padding: Icon ? '10px 14px' : '14px 16px',
+        textAlign: 'start',
+        borderRadius: 14,
+        border: `2px solid ${selected ? QA : 'var(--md-line)'}`,
+        background: selected ? QTINT : 'var(--md-surface)',
+        opacity: disabled ? 0.45 : 1,
+        cursor: disabled ? 'not-allowed' : 'pointer',
+        width: '100%',
+        transition: 'background .2s, border-color .2s',
+      }}
+    >
+      {Icon ? (
+        <span
+          aria-hidden
+          style={{
+            width: 36,
+            height: 36,
+            flex: 'none',
+            borderRadius: 11,
+            background: selected ? QA : QTINT,
+            color: selected ? '#fff' : QA,
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            transition: 'background .2s, color .2s',
+          }}
+        >
+          <Icon size={19} strokeWidth={2.2} />
+        </span>
+      ) : (
+        <span
+          aria-hidden
+          className="md-option-mark"
+          style={{
+            width: 20,
+            height: 20,
+            flex: 'none',
+            borderRadius: multi ? 6 : '50%',
+            border: `2px solid ${selected ? QA : 'var(--md-line-strong)'}`,
+            background: selected ? QA : '#fff',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+          }}
+        >
+          {selected && (multi ? (
+            <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="#fff" strokeWidth={3}>
+              <path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7" />
+            </svg>
+          ) : (
+            <span style={{ width: 8, height: 8, borderRadius: '50%', background: '#fff' }} />
+          ))}
+        </span>
+      )}
+      <span
+        lang={getLang()}
+        style={{ flex: 1, minWidth: 0, font: `600 15.5px/1.3 ${FONT}`, color: 'var(--md-ink)', hyphens: 'auto', overflowWrap: 'anywhere' }}
+      >
+        {label}
+      </span>
+    </button>
+  );
+};
+
+/** Zugang „Ich brauche heute Hilfe“ unter den Themenkacheln */
+const NotfallButton = ({ label, selected, onClick }: { label: string; selected: boolean; onClick: () => void }) => (
   <button
     type="button"
     onClick={onClick}
-    disabled={disabled}
     aria-pressed={selected}
-    className="md-option"
+    className="md-press"
     style={{
       display: 'flex',
       alignItems: 'center',
-      gap: 12,
-      padding: '14px 16px',
-      textAlign: 'start',
-      borderRadius: 14,
-      border: `2px solid ${selected ? QA : 'var(--md-line)'}`,
-      background: selected ? QTINT : 'var(--md-surface)',
-      opacity: disabled ? 0.45 : 1,
-      cursor: disabled ? 'not-allowed' : 'pointer',
+      justifyContent: 'center',
+      gap: 9,
       width: '100%',
+      minHeight: 52,
+      marginTop: 10,
+      padding: '12px 16px',
+      borderRadius: 14,
+      border: `2px solid ${NOTFALL}`,
+      background: selected ? NOTFALL : 'color-mix(in srgb, #b42318 7%, var(--md-surface))',
+      color: selected ? '#fff' : NOTFALL,
+      font: `700 15.5px ${FONT}`,
+      cursor: 'pointer',
     }}
   >
-    <span
-      aria-hidden
-      className="md-option-mark"
-      style={{
-        width: 20,
-        height: 20,
-        flex: 'none',
-        borderRadius: multi ? 6 : '50%',
-        border: `2px solid ${selected ? QA : 'var(--md-line-strong)'}`,
-        background: selected ? QA : '#fff',
-        display: 'flex',
-        alignItems: 'center',
-        justifyContent: 'center',
-      }}
-    >
-      {selected && (multi ? (
-        <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="#fff" strokeWidth={3}>
-          <path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7" />
-        </svg>
-      ) : (
-        <span style={{ width: 8, height: 8, borderRadius: '50%', background: '#fff' }} />
-      ))}
-    </span>
-    <span
-      lang={getLang()}
-      style={{ flex: 1, minWidth: 0, font: `600 15.5px/1.3 ${FONT}`, color: 'var(--md-ink)', hyphens: 'auto', overflowWrap: 'anywhere' }}
-    >
-      {label}
-    </span>
+    <Siren size={18} strokeWidth={2.4} aria-hidden />
+    {label}
   </button>
 );
+
+/** Kleine Verweise unter den Kacheln, etwa „Möchte ich nicht sagen“ oder „Zwei Dinge treffen zu“ */
+const linkButton: React.CSSProperties = {
+  border: 0,
+  background: 'none',
+  padding: '8px 4px',
+  font: `600 14.5px ${FONT}`,
+  color: QA,
+  textDecoration: 'underline',
+  textUnderlineOffset: 3,
+  cursor: 'pointer',
+};
+
+/** Dauer, in der eine gewählte Antwort sichtbar bestätigt wird, bevor die nächste Karte kommt */
+const CONFIRM_MS = 220;
 
 /* ------------------------------------------------------------------ *
  * Eine Frage als Karte auf dem Band
  * ------------------------------------------------------------------ */
 const QuestionBlock = ({
-  questionId, section, answers, answered, onCommit, onDraft, feedback,
+  questionId, section, answers, answered, active, onCommit, onDraft, feedback,
 }: {
   questionId: string;
   section: SectionId;
   answers: UserAnswers;
   answered: boolean;
+  /** Karte in der Mitte: nur sie reagiert auf Zahlentasten */
+  active: boolean;
   onCommit: (value: string | string[]) => void;
   /** meldet die aktuelle Mehrfachauswahl, damit die Leiste unten sie übernehmen kann */
   onDraft?: (draft: string[]) => void;
   /** Rückmeldung zum gerade abgeschlossenen Abschnitt, oben auf der Karte */
   feedback?: React.ReactNode;
 }) => {
+  const reduce = useReducedMotion();
   const q = getQuestionData(questionId)!;
-  const multi = q.multiSelect === true;
+  // Annahmen aus dem Anliegen gelten auch für Auswahl und Reihenfolge der Antworten
+  const eff = effectiveAnswers(answers);
+  const { main, more, pinned, subtle, special } = splitOptions(questionId, eff);
+  const visibleIds = new Set([...main, ...more, ...pinned, ...subtle, ...special].map((o) => o.id));
+  const stored = asList(answers[questionId]).filter((id) => visibleIds.has(id));
+  const [draft, setDraft] = useState<string[]>(() =>
+    stored.length ? stored : (q.defaultsFor?.(eff) ?? []).filter((id) => visibleIds.has(id)),
+  );
+  // Tätigkeit: zuerst Einzelauswahl mit sofortigem Weiter, eine zweite über den kleinen Zusatz
+  const [twoMode, setTwoMode] = useState(() => stored.length > 1);
+  const multi = q.multiSelect === true && (!q.singleFirst || twoMode);
   const max = q.maxSelections ?? 3;
-  const visible = getVisibleOptions(questionId, answers);
-  const visibleIds = new Set(visible.map((o) => o.id));
-  const [draft, setDraft] = useState<string[]>(() => asList(answers[questionId]).filter((id) => visibleIds.has(id)));
-  const showGroups = new Set(visible.map((o) => o.group).filter(Boolean)).size > 1;
+  const [showMore, setShowMore] = useState(() => more.some((o) => stored.includes(o.id)));
+  const [pending, setPending] = useState<string | null>(null);
   const exclusive = (id: string) => q.options.find((o) => o.id === id)?.exclusive === true;
 
-  const toggle = (id: string) =>
+  // Gewählte Antwort kurz sichtbar bestätigen, dann weiter
+  const confirm = (id: string, value: string | string[]) => {
+    if (pending) return;
+    setPending(id);
+    setTimeout(() => {
+      setPending(null);
+      onCommit(value);
+    }, reduce ? 0 : CONFIRM_MS);
+  };
+  const pick = (id: string) => confirm(id, q.multiSelect ? [id] : id);
+
+  const toggle = (id: string) => {
+    // „Ich lebe allein“ und „Nein, nichts davon“ schließen alles andere aus und führen sofort weiter
+    if (exclusive(id)) {
+      setDraft([id]);
+      confirm(id, [id]);
+      return;
+    }
     setDraft((prev) => {
       if (prev.includes(id)) return prev.filter((v) => v !== id);
-      // „Nichts davon“ und Ähnliches schließen andere Antworten aus und umgekehrt
-      if (exclusive(id)) return [id];
       const rest = prev.filter((v) => !exclusive(v));
       return rest.length >= max ? rest : [...rest, id];
     });
+  };
+  const choose = (id: string) => (multi ? toggle(id) : pick(id));
 
-  const single = !multi ? (answers[questionId] as string | undefined) : undefined;
+  const current = asList(answers[questionId]);
+  const isSelected = (id: string) => (pending ? pending === id : multi ? draft.includes(id) : current.includes(id));
   const label = SECTIONS.find((x) => x.id === section)?.label ?? '';
 
   useEffect(() => {
     if (multi) onDraft?.(draft);
   }, [draft, multi]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Für Fachkräfte am Rechner: Zahlentasten wählen die entsprechende Antwort
+  useEffect(() => {
+    if (!active) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.altKey || e.ctrlKey || e.metaKey) return;
+      if (e.target instanceof HTMLElement && /INPUT|TEXTAREA|SELECT/.test(e.target.tagName)) return;
+      const n = Number(e.key);
+      if (!Number.isInteger(n) || n < 1) return;
+      const o = [...main, ...(showMore ? more : []), ...pinned][n - 1];
+      if (!o) return;
+      e.preventDefault();
+      choose(o.id);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  });
+
+  const renderOption = (o: AnswerOption) => {
+    const selected = isSelected(o.id);
+    const disabled = multi && !selected && !exclusive(o.id) && draft.filter((v) => !exclusive(v)).length >= max;
+    return (
+      <OptionButton
+        key={o.id}
+        label={getOptionLabel(questionId, o.id, eff)}
+        icon={o.icon}
+        selected={selected}
+        multi={multi}
+        disabled={disabled}
+        onClick={() => choose(o.id)}
+      />
+    );
+  };
 
   return (
     <div
@@ -180,7 +330,7 @@ const QuestionBlock = ({
           tabIndex={-1}
           style={{ flex: 1, font: `var(--md-display-weight) clamp(22px, 2.6vw, 28px)/1.15 ${DFONT}`, letterSpacing: '-0.015em', color: 'var(--md-ink)', margin: 0, outline: 'none' }}
         >
-          {tr(getQuestionText(questionId, answers))}
+          {tr(getQuestionText(questionId, eff))}
         </h2>
         <InfoButton text={tr(getQuestionInfo(questionId))} resetKey={questionId} size={34} />
       </div>
@@ -189,27 +339,47 @@ const QuestionBlock = ({
       </div>
 
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(min(100%, 250px), 1fr))', gap: 8 }}>
-        {visible.map((o, i) => {
-          const header = showGroups && o.group && o.group !== visible[i - 1]?.group ? (
-            <div key={`g-${o.group}`} style={{ gridColumn: '1 / -1', font: `700 12px ${FONT}`, letterSpacing: '.06em', textTransform: 'uppercase', color: 'var(--md-ink-4)', marginTop: i > 0 ? 8 : 0 }}>
-              {tr(o.group)}
-            </div>
-          ) : null;
-          const selected = multi ? draft.includes(o.id) : single === o.id;
-          const disabled = multi && !selected && !exclusive(o.id) && draft.filter((v) => !exclusive(v)).length >= max;
-          return [
-            header,
-            <OptionButton
-              key={o.id}
-              label={getOptionLabel(questionId, o.id, answers)}
-              selected={selected}
-              multi={multi}
-              disabled={disabled}
-              onClick={() => (multi ? toggle(o.id) : onCommit(o.id))}
-            />,
-          ];
-        })}
+        {main.map(renderOption)}
+        {showMore && more.map(renderOption)}
+        {pinned.map(renderOption)}
       </div>
+
+      {special.map((o) => (
+        <NotfallButton key={o.id} label={getOptionLabel(questionId, o.id, eff)} selected={isSelected(o.id)} onClick={() => pick(o.id)} />
+      ))}
+
+      {(more.length > 0 && !showMore) || (q.singleFirst && !twoMode) || subtle.length > 0 ? (
+        <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', columnGap: 18, rowGap: 2, marginTop: 10 }}>
+          {more.length > 0 && !showMore && (
+            <button type="button" onClick={() => setShowMore(true)} style={linkButton} aria-expanded={false}>
+              {tr(q.moreLabel ?? 'Etwas anderes')}
+            </button>
+          )}
+          {q.singleFirst && !twoMode && (
+            <button
+              type="button"
+              onClick={() => {
+                setTwoMode(true);
+                setDraft(stored);
+              }}
+              style={linkButton}
+            >
+              {tr('Zwei Dinge treffen zu')}
+            </button>
+          )}
+          {subtle.map((o) => (
+            <button
+              key={o.id}
+              type="button"
+              aria-pressed={isSelected(o.id)}
+              onClick={() => choose(o.id)}
+              style={{ ...linkButton, color: isSelected(o.id) ? QA : 'var(--md-ink-3)', fontWeight: isSelected(o.id) ? 700 : 600 }}
+            >
+              {getOptionLabel(questionId, o.id, eff)}
+            </button>
+          ))}
+        </div>
+      ) : null}
 
       {(multi || q.optional) && (
         <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 10, marginTop: 16 }}>
@@ -316,7 +486,7 @@ const QuestionnaireFeed = () => {
   // unterbrochener Durchlauf. Von der Ergebnisseite (Weiter beantworten) geht
   // es ohne Zwischenfrage weiter.
   const fromResults = (location.state as { resume?: boolean } | null)?.resume === true;
-  const [resumable] = useState(() => typeof answers.alter === 'string');
+  const [resumable] = useState(() => typeof answers.thema === 'string');
   const [started, setStarted] = useState(() => resumable && fromResults);
 
   const path = useMemo(() => computePath(answers), [answers]);
@@ -352,7 +522,7 @@ const QuestionnaireFeed = () => {
 
   const viewPage = pages[Math.min(view, pages.length - 1)];
   const viewSection: SectionId =
-    viewPage.kind === 'question' ? viewPage.section : viewPage.kind === 'ghost' ? viewPage.color : 'wuensche';
+    viewPage.kind === 'question' ? viewPage.section : viewPage.kind === 'ghost' ? viewPage.color : 'gesundheit';
   const sectionIndex = path.complete ? SECTIONS.length - 1 : Math.max(0, SECTIONS.findIndex((x) => x.id === current?.section));
   const viewSectionIndex = SECTIONS.findIndex((x) => x.id === viewSection);
 
@@ -392,8 +562,8 @@ const QuestionnaireFeed = () => {
 
   // Messung: neuer Abschnitt erreicht (erst nach der ersten Antwort)
   useEffect(() => {
-    if (answers.alter && current) trackSection(current.section);
-  }, [current, answers.alter]);
+    if (answers.thema && current) trackSection(current.section);
+  }, [current, answers.thema]);
 
   // Nach dem Verschieben: Fokus auf die Frage und, falls nötig, nach oben
   useEffect(() => {
@@ -411,6 +581,7 @@ const QuestionnaireFeed = () => {
   const [drafts, setDrafts] = useState<Record<string, string[]>>({});
   const viewQ = viewPage.kind === 'question' ? viewPage.questionId : null;
   const viewMulti = viewQ ? getQuestionData(viewQ)?.multiSelect === true : false;
+  const viewSingleFirst = viewQ ? getQuestionData(viewQ)?.singleFirst === true : false;
   const viewMax = viewQ ? getQuestionData(viewQ)?.maxSelections ?? 3 : 3;
   const viewDraft = viewQ ? drafts[viewQ] ?? asList(answers[viewQ]) : [];
   const draftChanged =
@@ -464,7 +635,10 @@ const QuestionnaireFeed = () => {
     else if (dx > 70 || v > 500) go(view - 1);
   };
 
-  const canEarlyOut = started && !path.complete && sectionIndex >= EARLY_OUT_FROM;
+  // Ergebnisse, sobald Thema, Anliegen und Alter feststehen
+  const canEarlyOut = started && !path.complete && resultsReachable(effectiveAnswers(answers));
+  // Bei Gewalt: Seite schnell verlassen können
+  const quickExit = anliegenOf(answers)?.quickExit === true;
 
   return (
     <div style={{ position: 'relative', zIndex: 1, ['--q-accent' as string]: sectionColor(viewSection) }}>
@@ -503,6 +677,7 @@ const QuestionnaireFeed = () => {
               </div>
             ))}
           </div>
+          {quickExit && <QuickExit compact />}
           <button type="button" onClick={() => navigate('/')} aria-label={tr('Fragebogen verlassen')} style={{ ...iconButton(34), fontSize: 15 }}>
             ✕
           </button>
@@ -517,7 +692,10 @@ const QuestionnaireFeed = () => {
                 type="button"
                 initial={{ opacity: 0, x: 10 }}
                 animate={{ opacity: 1, x: 0 }}
-                onClick={() => navigate('/results')}
+                onClick={() => {
+                  trackSection('frueh');
+                  navigate('/results');
+                }}
                 className="md-press"
                 style={{ border: '1px solid var(--md-line-strong)', background: 'var(--md-surface)', font: `700 13px ${FONT}`, color: 'var(--md-ink)', padding: '7px 13px', borderRadius: 99, cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: 6, whiteSpace: 'nowrap' }}
               >
@@ -591,7 +769,7 @@ const QuestionnaireFeed = () => {
               >
                 {pages.map((page, i) => {
                   const active = i === view;
-                  const color = sectionColor(page.kind === 'question' ? page.section : page.kind === 'ghost' ? page.color : 'wuensche');
+                  const color = sectionColor(page.kind === 'question' ? page.section : page.kind === 'ghost' ? page.color : 'gesundheit');
                   return (
                     <motion.div
                       key={page.kind === 'question' ? page.questionId : page.kind}
@@ -611,6 +789,7 @@ const QuestionnaireFeed = () => {
                           section={page.section}
                           answers={answers}
                           answered={i < path.steps.length - (path.complete ? 0 : 1)}
+                          active={active && started}
                           onCommit={(v) => commit(page.questionId, v)}
                           onDraft={(d) => setDrafts((prev) => ({ ...prev, [page.questionId]: d }))}
                           feedback={
@@ -689,7 +868,7 @@ const QuestionnaireFeed = () => {
                   ...(onCurrentMulti && viewDraft.length > 0 ? { background: QA, color: '#fff', borderColor: 'transparent' } : {}),
                 }}
               >
-                {onCurrentMulti ? `${tr('Weiter')} (${viewDraft.length}/${viewMax})` : tr('Weiter')}
+                {onCurrentMulti && !(viewSingleFirst && viewDraft.length === 0) ? `${tr('Weiter')} (${viewDraft.length}/${viewMax})` : tr('Weiter')}
                 <ArrowRight size={17} className="rtl:-scale-x-100" />
               </button>
             </div>

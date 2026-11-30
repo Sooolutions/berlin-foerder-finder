@@ -1,13 +1,6 @@
 import type { UserAnswers } from "@/context/QuestionnaireContext";
-import {
-  ageOf,
-  chosenActivities,
-  getQuestionData,
-  getVisibleOptions,
-  hasChildren,
-  hasImpairment,
-  picked,
-} from "@/data/questionnaireData";
+import { ageOf, getQuestionData, getVisibleOptions, picked } from "@/data/questionnaireData";
+import { anliegenOf, isAkut, themaOf } from "@/questionnaire/anliegen";
 
 /**
  * Fragenverlauf als Beschreibung statt als Verzweigungslogik.
@@ -21,27 +14,39 @@ import {
  *    Antworten aus verlassenen Zweigen liegen nicht mehr auf dem Pfad und
  *    fließen nicht ins Matching ein (siehe getActiveAnswers).
  * 2. Jede Frage gehört zu einem Abschnitt. Abschnitte sind die Einheit für
- *    Fortschrittsanzeige, Messung und später für den Feed.
+ *    Fortschrittsanzeige, Messung und Rückmeldung im Feed.
+ * 3. Was aus dem Anliegen folgt, wird nicht gefragt (Ableiten statt Fragen).
+ *    Job verloren setzt etwa die Tätigkeit arbeitssuchend, Kündigung oder
+ *    Räumung die Wohnform Miete. Solche Annahmen stehen in computePath unter
+ *    assumed und erscheinen auf der Ergebnisseite als Annahme.
  *
- * Aufbau seit Phase 2 des Umbaus (November 2026): fünf Pflichtabschnitte
- * und ein freiwilliger. Geprüft mit npm run check:flow.
+ * Kernpfad seit dem Umbau nach dem Facettenmodell (30. November 2026):
+ * Thema, Anliegen, Alter, Tätigkeit, Haushalt, Geld, dazu nur bei Bedarf
+ * Staatsangehörigkeit, Wohnform, Leistungen und Gesundheit. Bei akuter Not
+ * (Notfall oder heute kein Schlafplatz) endet der Fragebogen nach dem Alter.
+ * Geprüft mit npm run check:flow.
  */
 
-export type SectionId = "person" | "zuhause" | "geld" | "gesundheit" | "anliegen" | "wuensche";
+export type SectionId = "anliegen" | "person" | "zuhause" | "geld" | "gesundheit";
 
 /** Abschnitte in Reihenfolge. Die id erscheint in der Messung als /questionnaire/<id>. */
 export const SECTIONS: { id: SectionId; label: string }[] = [
+  { id: "anliegen", label: "Dein Anliegen" },
   { id: "person", label: "Über dich" },
   { id: "zuhause", label: "Zuhause" },
   { id: "geld", label: "Geld" },
   { id: "gesundheit", label: "Gesundheit" },
-  { id: "anliegen", label: "Was dich beschäftigt" },
-  { id: "wuensche", label: "Wünsche" },
 ];
 
 export interface PathStep {
   questionId: string;
   section: SectionId;
+}
+
+/** Antwort, die aus dem Anliegen folgt und deshalb nicht gefragt wird */
+export interface AssumedAnswer {
+  questionId: string;
+  value: string | string[];
 }
 
 interface FlowStep {
@@ -53,35 +58,47 @@ interface FlowStep {
 }
 
 const isU18 = (a: UserAnswers) => ageOf(a) === "U18";
-const inCare = (a: UserAnswers) => picked(a, "wohnen_u18", "Betreuung");
+const notAkut = (a: UserAnswers) => !isAkut(a);
+/** Knappes oder fehlendes Geld */
+export const isTight = (a: UserAnswers) =>
+  picked(a, "einkommen", "Finanzen_regelmäßig-knapp") || picked(a, "einkommen", "Finanzen_Prekär");
 
 /** Der Fragebogen in Reihenfolge. */
 export const FLOW: FlowStep[] = [
-  // Über dich
+  // Dein Anliegen
+  { questionId: "thema", section: "anliegen" },
+  { questionId: "anliegen", section: "anliegen" },
+  // Staatsangehörigkeit nur beim Thema Ankommen in Deutschland (oder wenn ein Anliegen sie ausdrücklich braucht)
+  { questionId: "staatsangehoerigkeit", section: "anliegen", when: (a) => !!anliegenOf(a) && (themaOf(a) === "Thema_Ankommen" || anliegenOf(a)?.askNationality === true) },
+  // Über dich. Bei akuter Not nur das Alter, weil es über die passenden Notangebote entscheidet
   { questionId: "alter", section: "person" },
-  { questionId: "taetigkeit", section: "person" },
-  { questionId: "taetigkeit_bedarf", section: "person" },
-  // Zuhause
-  { questionId: "haushalt", section: "zuhause", when: (a) => !isU18(a) },
-  // Familienbedarfe nur, wenn sie nicht schon bei der Tätigkeit Familie gefragt wurden
-  { questionId: "familie_bedarf", section: "zuhause", when: (a) => hasChildren(a) && !chosenActivities(a).includes("Familie") },
-  { questionId: "wohnen", section: "zuhause", when: (a) => !isU18(a) },
-  { questionId: "wohnen_u18", section: "zuhause", when: isU18 },
-  { questionId: "wohnen_ohne", section: "zuhause", when: (a) => picked(a, "wohnen", "Prekär") || picked(a, "wohnen_u18", "Prekär") },
-  // Geld, entfällt für Jugendliche in Einrichtungen
-  { questionId: "einkommen", section: "geld", when: (a) => !isU18(a) },
-  { questionId: "einkommen_familie", section: "geld", when: (a) => isU18(a) && !inCare(a) },
-  { questionId: "leistungen", section: "geld", when: (a) => !isU18(a) },
-  { questionId: "leistungen_familie", section: "geld", when: (a) => isU18(a) && !inCare(a) },
-  // Gesundheit
-  { questionId: "gesundheit", section: "gesundheit" },
-  { questionId: "gesundheit_bedarf", section: "gesundheit", when: hasImpairment },
-  // Was dich beschäftigt, für alle
-  { questionId: "herausforderungen", section: "anliegen" },
-  { questionId: "staatsangehoerigkeit", section: "anliegen", when: (a) => picked(a, "herausforderungen", "Herausforderung_Deutschland") },
-  // Wünsche, freiwillig
-  { questionId: "wuensche", section: "wuensche" },
+  { questionId: "taetigkeit", section: "person", when: notAkut },
+  // Zuhause. Jugendliche werden gefragt, wo sie wohnen, statt nach dem Haushalt
+  { questionId: "haushalt", section: "zuhause", when: (a) => notAkut(a) && !isU18(a) },
+  { questionId: "wohnen_u18", section: "zuhause", when: (a) => notAkut(a) && isU18(a) },
+  { questionId: "wohnen_ohne", section: "zuhause", when: (a) => notAkut(a) && isU18(a) && picked(a, "wohnen_u18", "Prekär") },
+  // Geld, nicht für Jugendliche. Die Wohnform nur bei knappem Geld (Prüfung auf Wohngeld),
+  // Leistungen nur bei knappem Geld oder beim Thema Geld
+  { questionId: "einkommen", section: "geld", when: (a) => notAkut(a) && !isU18(a) },
+  { questionId: "wohnen", section: "geld", when: (a) => notAkut(a) && !isU18(a) && isTight(a) },
+  { questionId: "wohnen_ohne", section: "geld", when: (a) => notAkut(a) && !isU18(a) && picked(a, "wohnen", "Prekär") },
+  { questionId: "leistungen", section: "geld", when: (a) => notAkut(a) && !isU18(a) && (isTight(a) || themaOf(a) === "Thema_Geld") },
+  // Gesundheit, entfällt bei seelischer Belastung und Sucht (schon im Anliegen enthalten)
+  { questionId: "gesundheit", section: "gesundheit", when: (a) => notAkut(a) && !anliegenOf(a)?.skipHealth },
+  { questionId: "gesundheit_art", section: "gesundheit", when: (a) => notAkut(a) && picked(a, "gesundheit", "Gesundheit_Ja") },
 ];
+
+/** Antworten, die aus dem gewählten Anliegen folgen. */
+export function impliedAnswers(a: UserAnswers): UserAnswers {
+  const implies = anliegenOf(a)?.implies;
+  if (!implies) return {};
+  const out: UserAnswers = {};
+  Object.entries(implies).forEach(([q, v]) => { if (v !== undefined) out[q] = v; });
+  return out;
+}
+
+/** Antworten mit den Annahmen aus dem Anliegen. Annahmen gelten vor gespeicherten Antworten, weil ihre Frage nicht gestellt wird. */
+export const effectiveAnswers = (a: UserAnswers): UserAnswers => ({ ...a, ...impliedAnswers(a) });
 
 /** Einzelauswahl als String, bei Mehrfachauswahl die erste Antwort. */
 export const firstAnswer = (a: UserAnswers, questionId: string): string | undefined => {
@@ -106,21 +123,26 @@ export interface ComputedPath {
   /** Erste unbeantwortete Frage oder null, wenn alles beantwortet ist */
   current: PathStep | null;
   complete: boolean;
+  /** Antworten, die aus dem Anliegen folgen und nicht gefragt werden */
+  assumed: AssumedAnswer[];
 }
 
 /** Ermittelt den Fragenverlauf für die gegebenen Antworten. */
 export function computePath(answers: UserAnswers): ComputedPath {
+  const implied = impliedAnswers(answers);
+  const eff = { ...answers, ...implied };
+  const assumed: AssumedAnswer[] = Object.entries(implied).map(([questionId, value]) => ({ questionId, value }));
   const steps: PathStep[] = [];
   for (const s of FLOW) {
-    if (s.when && !s.when(answers)) continue;
-    // Eine Frage ohne sichtbare Option (etwa Bedarfe zu „Sonstiges“ in einer
-    // Altersgruppe ohne passende Optionen) wird übersprungen.
-    if (getVisibleOptions(s.questionId, answers).length === 0) continue;
+    if (implied[s.questionId] !== undefined) continue;
+    if (s.when && !s.when(eff)) continue;
+    // Eine Frage ohne sichtbare Option wird übersprungen
+    if (getVisibleOptions(s.questionId, eff).length === 0) continue;
     const step = { questionId: s.questionId, section: s.section };
     steps.push(step);
-    if (!isAnswered(s.questionId, answers[s.questionId])) return { steps, current: step, complete: false };
+    if (!isAnswered(s.questionId, answers[s.questionId])) return { steps, current: step, complete: false, assumed };
   }
-  return { steps, current: null, complete: true };
+  return { steps, current: null, complete: true, assumed };
 }
 
 /**
@@ -129,9 +151,6 @@ export function computePath(answers: UserAnswers): ComputedPath {
  * gespeicherte Antwort.
  */
 export function nextStep(currentId: string, answers: UserAnswers, answerValue?: string | string[]): PathStep | null {
-  // Die aktuelle Frage gilt als beantwortet, auch wenn die Antwort noch nicht
-  // im Zustand steht (die Kartenoberfläche wechselt unmittelbar nach dem
-  // Speichern).
   const current = answerValue ?? answers[currentId];
   const withCurrent = { ...answers, [currentId]: isAnswered(currentId, current) ? current! : ANSWERED_PLACEHOLDER };
   const steps = computePath(withCurrent).steps;
@@ -139,29 +158,27 @@ export function nextStep(currentId: string, answers: UserAnswers, answerValue?: 
   return i >= 0 && i + 1 < steps.length ? steps[i + 1] : null;
 }
 
-/**
- * Nächste Frage nach currentId oder "END". Schnittstelle der früheren
- * Verzweigungslogik, damit die Kartenoberfläche unverändert weiterläuft.
- */
+/** Nächste Frage nach currentId oder "END". */
 export function nextQuestionId(currentId: string, answers: UserAnswers, answerValue?: string | string[]): string {
   return nextStep(currentId, answers, answerValue)?.questionId ?? "END";
 }
 
 /**
- * Bereinigt Antworten nach einer Änderung. Wer etwa das Alter ändert, hat
- * vielleicht eine Tätigkeit gespeichert, die es für die neue Altersgruppe
- * nicht gibt. Solche Antworten fallen weg, bei Mehrfachauswahl nur die
- * unpassenden Teile. Fällt eine Antwort ganz weg, endet der Pfad dort und
- * die Frage wird erneut gestellt.
+ * Bereinigt Antworten nach einer Änderung. Wer etwa das Thema wechselt, hat
+ * ein Anliegen gespeichert, das es im neuen Thema nicht gibt. Solche
+ * Antworten fallen weg, bei Mehrfachauswahl nur die unpassenden Teile.
+ * Fällt eine Antwort ganz weg, endet der Pfad dort und die Frage wird erneut
+ * gestellt.
  */
 export function sanitizeAnswers(answers: UserAnswers): UserAnswers {
   const a: UserAnswers = { ...answers };
   for (let guard = 0; guard < 40; guard++) {
     let changed = false;
+    const eff = effectiveAnswers(a);
     for (const s of computePath(a).steps) {
       const v = a[s.questionId];
       if (v === undefined) continue;
-      const visible = new Set(getVisibleOptions(s.questionId, a).map((o) => o.id));
+      const visible = new Set(getVisibleOptions(s.questionId, eff).map((o) => o.id));
       const list = Array.isArray(v) ? v : [v];
       const kept = list.filter((x) => visible.has(x));
       if (kept.length === list.length) continue;
@@ -193,6 +210,9 @@ export function nextSectionAfter(currentId: string, answers: UserAnswers): Secti
   }
   return null;
 }
+
+/** Sind Thema, Anliegen und Alter bekannt? Ab dann lohnt der Blick auf die Ergebnisse. */
+export const resultsReachable = (a: UserAnswers): boolean => !!anliegenOf(a) && ageOf(a) !== null;
 
 /** Erste Frage des Fragebogens. */
 export const FIRST_QUESTION_ID = FLOW[0].questionId;

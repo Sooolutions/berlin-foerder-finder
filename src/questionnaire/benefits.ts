@@ -1,14 +1,14 @@
 import type { UserAnswers } from "@/context/QuestionnaireContext";
 import { ageOf, chosenActivities, hasChildren, picked } from "@/data/questionnaireData";
+import { anliegenOf } from "@/questionnaire/anliegen";
 
 /**
  * Leistungslogik: Was bekommt jemand schon, was schließt sich aus, und was
  * steht ihm vermutlich zusätzlich zu („Da ist noch mehr drin“).
  *
- * Grundlage sind die Fragen leistungen bzw. leistungen_familie und die
- * Felder benefit_type (das Angebot ist selbst diese Leistung) und
- * requires_benefits (das Angebot setzt eine dieser Leistungen voraus) in der
- * Tabelle funding.
+ * Grundlage sind die Frage leistungen und die Felder benefit_type (das
+ * Angebot ist selbst diese Leistung) und requires_benefits (das Angebot
+ * setzt eine dieser Leistungen voraus) in der Tabelle funding.
  *
  * Die Kandidatenregeln sind bewusst grob und vorsichtig. Sie sagen nicht,
  * dass ein Anspruch besteht, sondern dass sich eine Prüfung lohnt. Die
@@ -18,13 +18,14 @@ import { ageOf, chosenActivities, hasChildren, picked } from "@/data/questionnai
 
 export type Benefit =
   | "Leistung_Bürgergeld" | "Leistung_ALG1" | "Leistung_Wohngeld" | "Leistung_Kinderzuschlag"
-  | "Leistung_BAföG" | "Leistung_Rente" | "Leistung_Grundsicherung" | "Leistung_AsylbLG";
+  | "Leistung_BAföG" | "Leistung_Rente" | "Leistung_Grundsicherung" | "Leistung_AsylbLG"
+  | "Leistung_Unterhaltsvorschuss" | "Leistung_Elterngeld";
 
 export interface BenefitProfile {
   /** Hat die Person angegeben, welche Leistungen sie bezieht (auch „keine“)? */
   known: boolean;
   receiving: Set<string>;
-  /** Leistungen, die vermutlich zusätzlich in Frage kommen, mit Begründung (Antwort-ids) */
+  /** Leistungen, die vermutlich zusätzlich in Frage kommen, mit Begründung (Frage-ids) */
   candidates: Map<string, string[]>;
 }
 
@@ -44,20 +45,23 @@ export const EXCLUDES: Record<string, string[]> = {
 const NO_INFO = new Set(["KeineAngabe", "Unbekannt"]);
 
 export function benefitProfile(a: UserAnswers): BenefitProfile {
-  const raw = a.leistungen ?? a.leistungen_familie;
+  const raw = a.leistungen;
   const list = Array.isArray(raw) ? raw : raw ? [raw] : [];
   const known = list.length > 0 && !list.some((x) => NO_INFO.has(x));
   const receiving = new Set(list.filter((x) => x.startsWith("Leistung_") && x !== "Leistung_Keine"));
   const candidates = new Map<string, string[]>();
-  if (!known) return { known, receiving, candidates };
+  const income = Array.isArray(a.einkommen) ? a.einkommen[0] : a.einkommen;
+  // Der Notfallpfad fragt nicht nach Leistungen. Reicht das Geld nicht, kommen
+  // Ansprüche trotzdem als Hinweis in Frage, nur ohne Abzug für fehlende Voraussetzungen.
+  const unasked = list.length === 0 && income === "Finanzen_Prekär";
+  if (!known && !unasked) return { known, receiving, candidates };
 
   const age = ageOf(a);
   const acts = chosenActivities(a);
-  const income = (Array.isArray(a.einkommen) ? a.einkommen[0] : a.einkommen) ?? (Array.isArray(a.einkommen_familie) ? a.einkommen_familie[0] : a.einkommen_familie);
   const tight = income === "Finanzen_regelmäßig-knapp";
   const none = income === "Finanzen_Prekär";
   const low = tight || none;
-  const incomeSrc = a.einkommen !== undefined ? "einkommen" : "einkommen_familie";
+  const incomeSrc = "einkommen";
   const working = age !== null && age !== "U18" && age !== "65plus";
   const children = hasChildren(a) || age === "U18";
   const gets = (...b: string[]) => b.some((x) => receiving.has(x));
@@ -66,13 +70,16 @@ export function benefitProfile(a: UserAnswers): BenefitProfile {
     if (!receiving.has(b) && !excluded(b)) candidates.set(b, why);
   };
 
-  // Kinderzuschlag (§ 6a BKGG): Kinder, eigenes regelmäßiges, aber knappes Einkommen
-  if (children && tight) add("Leistung_Kinderzuschlag", "haushalt", incomeSrc);
+  // Eigenes Einkommen ist bei knappem Geld anzunehmen, bei „reicht nicht“ nur mit Arbeit, Ausbildung oder Rente
+  const earns = tight || acts.some((x) => ["Arbeiten", "Selbstständig", "Ausbildung", "Rente"].includes(x));
 
-  // Wohngeld (WoGG): eigenes, aber knappes Einkommen, Miete oder Eigentum, nicht im Studium
+  // Kinderzuschlag (§ 6a BKGG): Kinder, eigenes, aber zu knappes Einkommen
+  if (children && low && earns) add("Leistung_Kinderzuschlag", "haushalt", incomeSrc);
+
+  // Wohngeld (WoGG): eigenes, aber zu knappes Einkommen, Miete oder Eigentum, nicht im Studium
   const housing = picked(a, "wohnen", "Miete") || picked(a, "wohnen", "Eigentum") || picked(a, "wohnen", "WG")
     || picked(a, "wohnen", "Heim") || age === "U18";
-  if (tight && housing && !acts.includes("Studium")) add("Leistung_Wohngeld", incomeSrc, "wohnen");
+  if (low && earns && housing && !acts.includes("Studium")) add("Leistung_Wohngeld", incomeSrc, "wohnen");
 
   // Bürgergeld (SGB II): erwerbsfähig, kein Einkommen oder knapp bei Arbeitssuche, nicht im Studium
   if (working && !acts.includes("Studium") && !acts.includes("Erwerbsunfähig")
@@ -81,9 +88,7 @@ export function benefitProfile(a: UserAnswers): BenefitProfile {
   }
 
   // BAföG oder Berufsausbildungsbeihilfe: Studium oder Ausbildung bei knappem Geld
-  if ((acts.includes("Studium") || acts.includes("Ausbildung")) && (low || income === "Finanzen_Ersparnisse")) {
-    add("Leistung_BAföG", "taetigkeit", incomeSrc);
-  }
+  if ((acts.includes("Studium") || acts.includes("Ausbildung")) && low) add("Leistung_BAföG", "taetigkeit", incomeSrc);
 
   // Grundsicherung im Alter oder bei Erwerbsminderung (SGB XII): ab 65 oder erwerbsgemindert, wenig Geld
   if ((age === "65plus" || acts.includes("Erwerbsunfähig")) && low) add("Leistung_Grundsicherung", "taetigkeit", incomeSrc);
@@ -93,6 +98,14 @@ export function benefitProfile(a: UserAnswers): BenefitProfile {
 
   // Arbeitslosengeld: arbeitssuchend ohne Arbeitslosengeld oder Bürgergeld
   if (working && acts.includes("Arbeitssuchend") && !gets("Leistung_Bürgergeld")) add("Leistung_ALG1", "taetigkeit");
+
+  // Unterhaltsvorschuss (UVG): Kinder, kein Partner im Haushalt. Bis 12 ohne
+  // Einkommensgrenze, danach mit Bedingungen, die die Unterhaltsvorschussstelle prüft.
+  if (hasChildren(a) && !picked(a, "haushalt", "Haushalt_Partner")) add("Leistung_Unterhaltsvorschuss", "haushalt");
+
+  // Elterngeld (BEEG): ein Kind ist unterwegs. Antrag nach der Geburt, Vorbereitung lohnt vorher.
+  const pregnant = picked(a, "haushalt", "Haushalt_Schwanger");
+  if (pregnant || anliegenOf(a)?.id === "Anliegen_KindKommt") add("Leistung_Elterngeld", pregnant ? "haushalt" : "anliegen");
 
   return { known, receiving, candidates };
 }

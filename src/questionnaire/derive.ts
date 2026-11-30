@@ -1,24 +1,26 @@
 import type { UserAnswers } from "@/context/QuestionnaireContext";
 import { ageOf, chosenActivities, hasChildren, hasImpairment, picked } from "@/data/questionnaireData";
+import { anliegenOf, bedarfeOf, bedarfTag } from "@/questionnaire/anliegen";
 import { benefitProfile, type BenefitProfile } from "@/questionnaire/benefits";
 
 /**
  * Ableitungen aus Antworten und Antwortkombinationen.
  *
  * Manche Angaben macht der Fragebogen nicht direkt, weil sie aus anderen
- * Antworten folgen, etwa finanzielle Belastung aus knappem Einkommen. Andere
+ * Antworten folgen, etwa finanzielle Belastung aus knappem Geld. Andere
  * ergeben sich erst aus der Kombination, etwa „alleinerziehend“ aus Kindern
  * im Haushalt ohne Partnerin oder Partner, oder Bedarf an Studienfinanzierung
- * aus Studium und knappem Geld. Die Ableitungen fließen als zusätzliche Tags
- * ins Matching ein, mit einem Gewichtsfaktor und mit den Antworten, aus denen
- * sie stammen, damit die Ergebnisseite sie dort einordnen kann.
+ * aus Studium und knappem Geld. Seit dem Umbau nach dem Facettenmodell
+ * kommen die Bedarfe des Anliegens (Pseudo-Tags Bedarf_<wert>) und die
+ * Brückentabelle aus src/questionnaire/anliegen.ts hinzu. Die Ableitungen
+ * fließen als zusätzliche Tags ins Matching ein, mit einem Gewichtsfaktor und
+ * mit den Antworten, aus denen sie stammen, damit die Ergebnisseite sie dort
+ * einordnen kann.
  *
  * Grundsätze
- * 1. Wird eine Option ausgeblendet, weil sie aus einer anderen Antwort folgt
- *    (showIf in questionnaireData.ts), muss hier die passende Ableitung stehen.
- * 2. Abgeleitetes zählt weniger als selbst Angeklicktes (Faktor unter 1),
- *    außer es ersetzt eine ausgeblendete Option.
- * 3. Abgeleitetes schließt nie hart aus. Herabstufungen bei Leistungen
+ * 1. Abgeleitetes zählt weniger als selbst Angeklicktes (Faktor unter 1),
+ *    außer es ersetzt eine Frage, die nicht mehr gestellt wird.
+ * 2. Abgeleitetes schließt nie hart aus. Herabstufungen bei Leistungen
  *    regelt benefits.ts.
  */
 
@@ -32,20 +34,26 @@ export interface DerivedTag {
 
 export interface DerivedProfile {
   derived: DerivedTag[];
-  /** Verstärkung selbst angeklickter Tags, etwa bei akuter Wohnungsnot */
+  /** Verstärkung angeklickter oder abgeleiteter Tags, etwa bei akuter Wohnungsnot */
   boosts: Map<string, number>;
-  /** Akute Wohnungslosigkeit: draußen, im Fahrzeug oder in der Notunterkunft */
+  /** Akute Wohnungslosigkeit: draußen, im Fahrzeug, in der Notunterkunft oder heute ohne Schlafplatz */
   acute: boolean;
+  /** Vorrang für Angebote mit dem Bedarf des Anliegens, akut 40 und dringend 15 Punkte */
+  priority?: { bedarf: string; bonus: number; akut: boolean };
   benefits: BenefitProfile;
 }
 
-/** Leistungen, die als Sozialleistung im bisherigen Sinn gelten (ohne Rente). */
+/** Leistungen, die als Sozialleistung im bisherigen Sinn gelten (ohne Rente, Elterngeld, Unterhaltsvorschuss). */
 const SOCIAL_BENEFITS = [
   "Leistung_Bürgergeld", "Leistung_ALG1", "Leistung_Wohngeld", "Leistung_Kinderzuschlag",
   "Leistung_BAföG", "Leistung_Grundsicherung", "Leistung_AsylbLG",
 ];
 const TIGHT = ["Finanzen_regelmäßig-knapp", "Finanzen_Prekär"];
 const ACUTE = ["Ohne_Öffentlich", "Ohne_Fahrzeug", "Ohne_Not"];
+
+/** Punkte für Angebote mit dem Bedarf eines akuten oder dringenden Anliegens */
+export const PRIORITY_AKUT = 40;
+export const PRIORITY_DRINGEND = 15;
 
 const selected = (a: UserAnswers, questionId: string): string[] => {
   const v = a[questionId];
@@ -66,19 +74,28 @@ export function deriveProfile(a: UserAnswers): DerivedProfile {
     selected(a, questionId).filter((id) => ids.includes(id)).map((optionId) => ({ questionId, optionId }));
   const acts = chosenActivities(a);
   const act = (id: string) => (acts.includes(id) ? [{ questionId: "taetigkeit", optionId: id }] : []);
-  const lowIncome = [...src("einkommen", TIGHT), ...src("einkommen_familie", TIGHT)];
+  const lowIncome = src("einkommen", TIGHT);
   /** Kombination: nur wenn beide Seiten vorliegen */
   const both = (x: DerivedTag["sources"], y: DerivedTag["sources"]) => (x.length && y.length ? [...x, ...y] : []);
 
-  // Ersatz für ausgeblendete oder frühere Antworten
-  // 1. Bezug einer Sozialleistung (früher eine Antwort der Finanzfrage)
-  add("Finanzen_Sozialleistung", 1, [...src("leistungen", SOCIAL_BENEFITS), ...src("leistungen_familie", SOCIAL_BENEFITS)]);
-  // 2. Knappes oder fehlendes Einkommen bedeutet finanzielle Belastung (Option ist dann ausgeblendet)
+  // Anliegen: Bedarfe als Pseudo-Tags und Brücke zu den bisherigen Tags
+  const def = anliegenOf(a);
+  if (def) {
+    const s = [{ questionId: "anliegen", optionId: def.id }];
+    bedarfeOf(def).forEach(({ bedarf, factor }) => add(bedarfTag(bedarf), factor, s));
+    (def.tags ?? []).forEach(([tag, factor]) => add(tag, factor, s));
+    acts.forEach((x) => (def.byActivity?.[x] ?? []).forEach(([tag, factor]) => add(tag, factor, s)));
+  }
+
+  // Ersatz für Fragen, die nicht mehr gestellt werden
+  // 1. Bezug einer Sozialleistung
+  add("Finanzen_Sozialleistung", 1, src("leistungen", SOCIAL_BENEFITS));
+  // 2. Knappes oder fehlendes Geld bedeutet finanzielle Belastung
   add("Herausforderung_Finanzen", 0.75, lowIncome);
-  // 3. Wer Angehörige pflegt, kümmert sich um Angehörige (Option ist dann ausgeblendet)
+  // 3. Wer Angehörige pflegt, kümmert sich um Angehörige
   add("Herausforderung_Pflege", 1, act("Pflege"));
-  // 4. Eine Beeinträchtigung ist eine gesundheitliche Herausforderung (ab 65 ausgeblendet)
-  if (hasImpairment(a)) add("Herausforderung_Gesundheit", ageOf(a) === "65plus" ? 1 : 0.5, src("gesundheit", selected(a, "gesundheit")));
+  // 4. Eine Beeinträchtigung ist eine gesundheitliche Herausforderung
+  if (hasImpairment(a)) add("Herausforderung_Gesundheit", ageOf(a) === "65plus" ? 1 : 0.5, src("gesundheit_art", selected(a, "gesundheit_art")));
   // 5. Kinder im Haushalt ohne Partnerin oder Partner
   if (hasChildren(a) && !picked(a, "haushalt", "Haushalt_Partner")) {
     add("Haushalt_Alleinerziehend", 1, src("haushalt", ["Haushalt_Kinder_U6", "Haushalt_Kinder_6_17"]));
@@ -95,9 +112,10 @@ export function deriveProfile(a: UserAnswers): DerivedProfile {
   add("Erwerbsunfähig_Finanzen", 0.5, both(act("Erwerbsunfähig"), lowIncome));
   add("Arbeitssuche_Finanzen", 0.5, both(act("Arbeitssuchend"), lowIncome));
   // 10. Pflege neben Beruf: Vereinbarkeit
-  add("Pflege_Vereinbarkeit", 0.5, both(act("Pflege"), [...act("Arbeiten"), ...act("Selbstständig")]));
+  const caring = [...act("Pflege"), ...(def?.id === "Anliegen_Pflege" ? [{ questionId: "anliegen", optionId: def.id }] : [])];
+  add("Pflege_Vereinbarkeit", 0.5, both(caring, [...act("Arbeiten"), ...act("Selbstständig")]));
   // 11. Psychische Einschränkung bei Arbeitssuche: psychologische Begleitung
-  add("Arbeitssuche_Psychisch", 0.5, both(act("Arbeitssuchend"), src("gesundheit", ["Beeinträchtigung_Psychisch"])));
+  add("Arbeitssuche_Psychisch", 0.5, both(act("Arbeitssuchend"), src("gesundheit_art", ["Beeinträchtigung_Psychisch"])));
 
   // Selbst angeklickte Tags nicht doppelt zählen
   const direct = new Set(Object.values(a).flatMap((v) => (Array.isArray(v) ? v : [v])));
@@ -105,14 +123,21 @@ export function deriveProfile(a: UserAnswers): DerivedProfile {
 
   // 12. Akute Wohnungslosigkeit: Notangebote haben Vorrang vor allem anderen
   //     (stärkeres Gewicht hier, fester Vorrang in rankFundings über ACUTE_BONUS)
-  const acute = selected(a, "wohnen_ohne").some((x) => ACUTE.includes(x));
+  const fromQuestion = selected(a, "wohnen_ohne").filter((x) => ACUTE.includes(x));
+  const fromAnliegen = def?.akut && def.bedarf === "notversorgung" ? (def.tags ?? []).map(([t]) => t).filter((t) => ACUTE.includes(t)) : [];
+  const acute = fromQuestion.length > 0 || fromAnliegen.length > 0;
   const boosts = new Map<string, number>();
   if (acute) {
     boosts.set("Prekär", 3);
-    selected(a, "wohnen_ohne").forEach((x) => boosts.set(x, 3));
+    [...fromQuestion, ...fromAnliegen].forEach((x) => boosts.set(x, 3));
   }
 
-  return { derived, boosts, acute, benefits: benefitProfile(a) };
+  // 13. Vorrang für den Bedarf eines akuten oder dringenden Anliegens
+  const priority = def?.bedarf && (def.akut || def.dringend)
+    ? { bedarf: def.bedarf, bonus: def.akut ? PRIORITY_AKUT : PRIORITY_DRINGEND, akut: def.akut === true }
+    : undefined;
+
+  return { derived, boosts, acute, priority, benefits: benefitProfile(a) };
 }
 
 /** Nur die abgeleiteten Tags (Kurzform). */

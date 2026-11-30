@@ -3,6 +3,7 @@ import { UserAnswers } from "@/context/QuestionnaireContext";
 import { getOptionLabel, getQuestionData, getQuestionText, picked } from "@/data/questionnaireData";
 import { tr } from "@/i18n/LanguageContext";
 import { benefitEffect, type BenefitEffect } from "@/questionnaire/benefits";
+import { bedarfTag, nebenTag, themaOf } from "@/questionnaire/anliegen";
 import { deriveProfile, deriveTags, type DerivedTag } from "@/questionnaire/derive";
 import { computePath } from "@/questionnaire/flow";
 import { ACTIVITY_TAGS, AGE_TAGS, EXCLUDED_FROM_SCORING, NATIONALITY_TAGS } from "@/utils/tagConstants";
@@ -22,20 +23,28 @@ export const getAgeRange = (ageAnswer: string): { minAge: number; maxAge: number
   }
 };
 
+/** Schlüssel in den aktiven Antworten: Fragen, deren Antwort aus dem Anliegen folgt (Annahmen) */
+export const ASSUMED_KEY = "__angenommen";
+
 /**
- * Nur die Antworten des tatsächlich durchlaufenen Pfads.
- * Wer zurückgeht und z. B. von "Studium" auf "Arbeiten" wechselt, hat noch die
- * alte Studiums-Antwort im Speicher. Ohne diesen Filter würden solche verwaisten
- * Antworten weiter in die Ergebnisse einfließen.
- * Der Pfad wird aus den Antworten selbst berechnet (computePath), die
- * Fragenhistorie wird dafür nicht mehr gebraucht. Die Reihenfolge folgt dem
- * Fragenverlauf.
+ * Nur die Antworten des tatsächlich durchlaufenen Pfads, ergänzt um die
+ * Annahmen aus dem Anliegen (etwa arbeitssuchend bei „Job verloren“).
+ * Wer zurückgeht und z. B. das Thema wechselt, hat noch alte Antworten im
+ * Speicher. Ohne diesen Filter würden solche verwaisten Antworten weiter in
+ * die Ergebnisse einfließen. Der Pfad wird aus den Antworten selbst berechnet
+ * (computePath). Die Reihenfolge folgt dem Fragenverlauf, Annahmen stehen am
+ * Ende und sind unter ASSUMED_KEY vermerkt.
  */
 export const getActiveAnswers = (answers: UserAnswers): UserAnswers => {
   const active: UserAnswers = {};
-  computePath(answers).steps.forEach(({ questionId }) => {
+  const { steps, assumed } = computePath(answers);
+  steps.forEach(({ questionId }) => {
     if (answers[questionId] !== undefined) active[questionId] = answers[questionId];
   });
+  assumed.forEach(({ questionId, value }) => {
+    active[questionId] = value;
+  });
+  if (assumed.length > 0) active[ASSUMED_KEY] = assumed.map((x) => x.questionId);
   return active;
 };
 
@@ -47,6 +56,8 @@ export interface AnswerSelection {
   option: string;
   /** Options-id, zugleich der Matching-Tag */
   tag: string;
+  /** Nicht gefragt, sondern aus dem Anliegen angenommen */
+  assumed?: boolean;
 }
 
 /**
@@ -55,6 +66,8 @@ export interface AnswerSelection {
  */
 export const extractSelections = (answers: UserAnswers): AnswerSelection[] => {
   const selections: AnswerSelection[] = [];
+  const assumedRaw = answers[ASSUMED_KEY];
+  const assumed = new Set(Array.isArray(assumedRaw) ? assumedRaw : []);
   Object.entries(answers).forEach(([questionId, selectedAnswer]) => {
     const questionData = getQuestionData(questionId);
     if (!questionData?.options) return;
@@ -65,8 +78,9 @@ export const extractSelections = (answers: UserAnswers): AnswerSelection[] => {
         selections.push({
           questionId,
           question: tr(getQuestionText(questionId, answers)),
-          option: getOptionLabel(questionId, option.id, answers),
+          option: getOptionLabel(questionId, option.id, answers, { summary: true }),
           tag: option.id,
+          ...(assumed.has(questionId) ? { assumed: true } : {}),
         });
       }
     });
@@ -175,6 +189,8 @@ export const tagFamily = (tag: string): string => {
  * zu jeder angegebenen Art.
  */
 const IMPAIRMENT_TYPES = ['Beeinträchtigung_Körperlich', 'Beeinträchtigung_Psychisch', 'Beeinträchtigung_Chronisch', 'Beeinträchtigung_Sinne'];
+/** Bedarfe bei gesundheitlicher Einschränkung. Sie widersprechen keiner angegebenen Art (die Frage dazu entfällt seit dem Facettenumbau). */
+const HEALTH_NEEDS = ['Gesundheit_Umgang', 'Gesundheit_Anbindung', 'Gesundheit_Unterstützung', 'Gesundheit_Austausch'];
 const COMPATIBLE: Record<string, string[]> = {
   Miete: ['Miete', 'WG', 'Wohnheim'],
   WG: ['Miete', 'WG', 'Wohnheim'],
@@ -183,12 +199,16 @@ const COMPATIBLE: Record<string, string[]> = {
   // Wer in einer Einrichtung lebt, zieht oft bald aus: Azubiwohnen, Wohnheim und WG passen
   Betreuung: ['Betreuung', 'Wohnheim', 'WG'],
   Prekär: ['Prekär', 'Ohne_Bekannte', 'Ohne_Not', 'Ohne_Öffentlich', 'Ohne_Fahrzeug', 'Ohne_Nichts'],
+  // Wer gar nicht auskommt, für den passen auch Angebote für knappe Kassen
+  'Finanzen_Prekär': ['Finanzen_Prekär', 'Finanzen_regelmäßig-knapp'],
   Syrisch: ['Syrisch', 'Drittstaat'],
   Ukrainisch: ['Ukrainisch', 'Drittstaat'],
   Türkisch: ['Türkisch', 'Drittstaat'],
-  Beeinträchtigung_Stark: ['Beeinträchtigung_Stark', ...IMPAIRMENT_TYPES],
-  Beeinträchtigung_Gering: ['Beeinträchtigung_Gering', ...IMPAIRMENT_TYPES],
-  ...Object.fromEntries(IMPAIRMENT_TYPES.map((t) => [t, [t, 'Beeinträchtigung_Stark']])),
+  Beeinträchtigung_Stark: ['Beeinträchtigung_Stark', ...IMPAIRMENT_TYPES, ...HEALTH_NEEDS],
+  Beeinträchtigung_Gering: ['Beeinträchtigung_Gering', ...IMPAIRMENT_TYPES, ...HEALTH_NEEDS],
+  // „Ja“ ohne Angabe der Art passt zu jeder Art von Einschränkung
+  Gesundheit_Ja: ['Beeinträchtigung_Stark', 'Beeinträchtigung_Gering', ...IMPAIRMENT_TYPES, ...HEALTH_NEEDS],
+  ...Object.fromEntries(IMPAIRMENT_TYPES.map((t) => [t, [t, 'Beeinträchtigung_Stark', ...HEALTH_NEEDS]])),
 };
 
 /* ------------------------------------------------------------------ *
@@ -206,16 +226,34 @@ export interface MatchableFunding {
   benefit_type?: string | null;
   /** Leistungen, von denen das Angebot eine voraussetzt (Spalte requires_benefits) */
   requires_benefits?: string[] | null;
+  /** Hauptzweck nach dem Facettenmodell (Spalte bedarf_primaer) */
+  bedarf_primaer?: string | null;
+  /** Nebenbedarfe (Spalte bedarf_sekundaer) */
+  bedarf_sekundaer?: string[] | null;
 }
+
+/**
+ * Tags eines Angebots, ergänzt um seine Bedarfe als Pseudo-Tags
+ * (Bedarf_<wert> für den Hauptzweck, BedarfNeben_<wert> für Nebenbedarfe).
+ * So vergleicht das bisherige Ranking die Facette Bedarf wie einen Tag.
+ */
+export const withFacetTags = (f: { tags: string[] | null; bedarf_primaer?: string | null; bedarf_sekundaer?: string[] | null }): string[] => {
+  const tags = (f.tags ?? []).filter((t) => !t.startsWith('Bedarf_') && !t.startsWith('BedarfNeben_'));
+  const extra = [
+    ...(f.bedarf_primaer ? [bedarfTag(f.bedarf_primaer)] : []),
+    ...(f.bedarf_sekundaer ?? []).map(nebenTag),
+  ];
+  return extra.length ? [...tags, ...extra] : f.tags ?? [];
+};
 
 /** Altersgruppe und Staatsangehörigkeit aus den Antworten. */
 export const getProfileBasics = (answers: UserAnswers): { age: string | null; nationality: string | null } => {
   const tags = extractTagsFromAnswers(answers);
-  // Die Staatsangehörigkeit wird nur erfragt, wer „Ankommen in Deutschland“
-  // als Herausforderung nennt. Ohne diese Angabe gelten migrationsspezifische
-  // Angebote als nicht passend, wie bisher bei „Deutsch“. „Möchte ich nicht
-  // sagen“ lässt alle zu.
-  const migration = picked(answers, 'herausforderungen', 'Herausforderung_Deutschland');
+  // Die Staatsangehörigkeit wird nur beim Thema „Ankommen in Deutschland“
+  // erfragt. Außerhalb dieses Themas gelten migrationsspezifische Angebote
+  // als nicht passend, wie bisher bei „Deutsch“. Innerhalb des Themas lässt
+  // eine fehlende Angabe oder „Möchte ich nicht sagen“ alle zu.
+  const migration = themaOf(answers) === 'Thema_Ankommen';
   const nationality = tags.find((t) => NATIONALITY_SET.has(t)) ?? (migration ? null : 'Deutsch');
   return {
     age: tags.find((t) => AGE_TAG_SET.has(t)) ?? null,
@@ -269,7 +307,9 @@ export const makeEligibilityCheck = (answers: UserAnswers) => {
  * ------------------------------------------------------------------ */
 
 /** Trägt ein Tag Information für das Matching (siehe EXCLUDED_FROM_SCORING)? */
-export const isMeaningfulTag = (tag: string): boolean => !EXCLUDED_FROM_SCORING.has(tag);
+/** Antworten auf Thema und Anliegen sind keine Tags, sie wirken über Bedarfe und Brückentabelle. */
+const QUESTION_ONLY = /^(Thema|Anliegen)_/;
+export const isMeaningfulTag = (tag: string): boolean => !EXCLUDED_FROM_SCORING.has(tag) && !QUESTION_ONLY.test(tag);
 
 const NATIONALITY_WEIGHTS: Record<string, number> = {
   EU: 1, Ukrainisch: 1.5, Türkisch: 1.5, Syrisch: 1.5, Drittstaat: 1.5,
@@ -283,6 +323,9 @@ const NATIONALITY_WEIGHTS: Record<string, number> = {
 function getTagWeight(tag: string): number {
   if (NATIONALITY_WEIGHTS[tag]) return NATIONALITY_WEIGHTS[tag];
   const prefix = tag.split('_')[0];
+  // Der Bedarf aus dem Anliegen ist das, wofür jemand Hilfe sucht. Er zählt
+  // mehr als jede Angabe zur Person (Facettenmodell, Komponente Bedarfspassung).
+  if (prefix === 'Bedarf') return 6;
   if (activityRoot(tag)) return 3;
   // Eine Schwangerschaft verändert die Lebenslage so stark wie eine Tätigkeit
   if (tag === 'Haushalt_Schwanger') return 3;
@@ -380,6 +423,10 @@ export const computeRelevanceScore = (
       // Verwandter Tag, etwa „Drittstaat“ bei syrischer Staatsangehörigkeit
       matchedWeight += w * 0.6;
       matchCount++;
+    } else if (tag.startsWith('Bedarf_') && offer.has(nebenTag(tag.slice('Bedarf_'.length)))) {
+      // Der gesuchte Bedarf ist beim Angebot nur Nebenbedarf: zählt halb
+      matchedWeight += w * 0.5;
+      matchCount++;
     }
   });
   if (matchCount === 0 || totalWeight === 0) return 0;
@@ -412,6 +459,8 @@ export interface FitInfo {
   housingConflict: boolean;
   /** Angebot nur für andere Tätigkeiten gedacht (z. B. Rente bei Studium) */
   activityConflict: boolean;
+  /** Angebot nur für Alleinerziehende, im Haushalt lebt aber eine Partnerin oder ein Partner */
+  householdConflict?: boolean;
 }
 
 /**
@@ -451,6 +500,10 @@ export const makeFitAnalyzer = (answers: UserAnswers) => {
   const activityOpen = userActivities.size === 0 || userActivities.has('Sonstiges');
 
   const financeOk = userByFamily.get('finance')?.has('Finanzen_regelmäßig-gut') ?? false;
+  // Seit der Bedarf über das Anliegen zählt, erreichen auch Angebote für eine
+  // bestimmte Zielgruppe eine Punktzahl. Angebote nur für Alleinerziehende
+  // passen nicht, wenn eine Partnerin oder ein Partner im Haushalt lebt.
+  const withPartner = picked(answers, 'haushalt', 'Haushalt_Partner');
   const meaningful = new Set(all.filter((s) => isMeaningfulTag(s.tag)).map((s) => s.tag));
 
   return (fundingTags: string[] | null): FitInfo => {
@@ -463,6 +516,14 @@ export const makeFitAnalyzer = (answers: UserAnswers) => {
     let contradictions = 0;
     let housingConflict = false;
     let activityConflict = false;
+    let householdConflict = false;
+
+    // Haushalt: Angebot ausschließlich für Alleinerziehende
+    const offerHousehold = tags.filter((t) => t.startsWith('Haushalt_'));
+    if (withPartner && offerHousehold.length > 0 && offerHousehold.every((t) => t === 'Haushalt_Alleinerziehend')) {
+      contradictions++;
+      householdConflict = true;
+    }
 
     // Tätigkeit
     if (!activityOpen) {
@@ -484,7 +545,7 @@ export const makeFitAnalyzer = (answers: UserAnswers) => {
         if (fam === 'housing') housingConflict = true;
       }
     });
-    return { matchedFamilies, contradictions, housingConflict, activityConflict };
+    return { matchedFamilies, contradictions, housingConflict, activityConflict, householdConflict };
   };
 };
 
@@ -495,7 +556,7 @@ export const makeFitAnalyzer = (answers: UserAnswers) => {
  * oder Herausforderungen allein reichen dafür nicht.
  */
 export const contradictsSituation = (fit: FitInfo): boolean => {
-  if (fit.housingConflict) return true;
+  if (fit.housingConflict || fit.householdConflict) return true;
   if (fit.activityConflict && ![...fit.matchedFamilies].some((f) => NEED_FAMILIES.has(f))) return true;
   return fit.contradictions > fit.matchedFamilies.size;
 };
@@ -557,6 +618,8 @@ export interface ReasonGroup<T> {
   title?: string;
   /** Erläuterung unter der Überschrift (deutscher Text, wird übersetzt) */
   note?: string;
+  /** Die Antwort wurde nicht gefragt, sondern aus dem Anliegen angenommen */
+  assumed?: boolean;
 }
 
 /** Leistungsbezogene Begründung, die rankFundings an ein Angebot hängt. */
@@ -571,6 +634,8 @@ export const HINT_TITLE = 'Das steht dir vielleicht zusätzlich zu';
 /** Schlüssel der Zeile mit vermutlich zusätzlichen Leistungen */
 export const HINT_GROUP_KEY = 'hint:zusaetzlich';
 export const HINT_NOTE = 'Nach deinen Angaben bekommst du diese Leistungen noch nicht. Ob ein Anspruch besteht, prüft die zuständige Stelle.';
+/** Im Notfallpfad fehlt die Frage nach den Leistungen, deshalb ohne „nach deinen Angaben“ */
+export const HINT_NOTE_UNASKED = 'Diese Leistungen kommen in deiner Lage oft in Frage. Ob ein Anspruch besteht, prüft die zuständige Stelle.';
 
 /**
  * Reihenfolge der Gruppen: akute Notlagen zuerst, dann die konkreten
@@ -580,6 +645,8 @@ export const HINT_NOTE = 'Nach deinen Angaben bekommst du diese Leistungen noch 
  */
 const groupPriority = (tag: string): number => {
   const [prefix, sub] = tag.split('_');
+  // Das Anliegen ist das, wofür jemand Hilfe sucht: seine Zeile kommt zuerst
+  if (prefix === 'Anliegen') return 0;
   if (tag === 'Prekär' || prefix === 'Ohne') return 0;
   if (sub && activityRoot(tag)) return 1;
   if (['Gesundheit', 'Herausforderung', 'Beeinträchtigung', 'Haushalt'].includes(prefix)) return 2;
@@ -656,7 +723,8 @@ export function buildReasonGroups<T extends { id: string; title?: string; tags: 
   });
   hints.sort((a, b) => (b.relevanceScore ?? 0) - (a.relevanceScore ?? 0));
   if (hints.length > 0) {
-    groups.push({ key: HINT_GROUP_KEY, option: '', question: '', tag: '', fundings: hints, title: HINT_TITLE, note: HINT_NOTE });
+    const asked = answers.leistungen !== undefined && answers.leistungen !== null && (!Array.isArray(answers.leistungen) || answers.leistungen.length > 0);
+    groups.push({ key: HINT_GROUP_KEY, option: '', question: '', tag: '', fundings: hints, title: HINT_TITLE, note: asked ? HINT_NOTE : HINT_NOTE_UNASKED });
   }
 
   selections.forEach((s) => {
@@ -673,7 +741,7 @@ export function buildReasonGroups<T extends { id: string; title?: string; tags: 
     );
     if (items.length === 0) return;
     items.forEach((f) => used.add(f.id));
-    groups.push({ key: `${s.questionId}:${s.tag}`, option: s.option, question: s.question, tag: s.tag, fundings: items });
+    groups.push({ key: `${s.questionId}:${s.tag}`, option: s.option, question: s.question, tag: s.tag, fundings: items, ...(s.assumed ? { assumed: true } : {}) });
   });
   return groups;
 }
@@ -689,6 +757,19 @@ export function buildReasonGroups<T extends { id: string; title?: string; tags: 
  */
 const ACUTE_BONUS = 40;
 const ACUTE_BONUS_GENERAL = 15;
+
+/**
+ * Bei akuter Not zusätzlich: Angebote, die schon im Titel als Hilfe am selben
+ * Tag erkennbar sind, etwa Krisendienst, Kältehilfe oder Frauenhaus. Ein
+ * eigenes Feld für akute Hilfen in der Datenbank ersetzt das später.
+ */
+const ACUTE_TITLE: Record<string, RegExp> = {
+  notversorgung: /notübernachtung|notunterkunft|notschlaf|kältehilfe|kältebus|wärmebus|nachtcaf|bahnhofsmission|notdienst|inobhutnahme/i,
+  gewaltschutz: /hilfetelefon|hotline|notruf|frauenhaus|zuflucht|krisen|interventionsstelle|notdienst/i,
+  psyche: /krisendienst|krisen|seelsorge|sorgentelefon|kummer|notdienst/i,
+  grundversorgung: /tafel|laib und seele|lebensmittel|essensausgabe|mittagstisch|suppenküche|kleiderkammer/i,
+};
+const ACUTE_TITLE_BONUS = 10;
 
 /** Mindestzahl an Ergebnissen, darunter wird mit allgemeinen Anlaufstellen ergänzt. */
 export const MIN_RESULTS = 5;
@@ -746,12 +827,14 @@ export function arrangeResults<T extends Parameters<typeof buildReasonGroups>[0]
  *    erhalten relevanceScore 0.
  */
 export function rankFundings<T extends MatchableFunding & { title?: string; relevanceScore?: number; benefitReason?: BenefitReason }>(
-  fundings: T[],
+  input: T[],
   answers: UserAnswers,
 ): T[] {
   const { tags: userTags, factors } = extractProfileTags(answers);
-  const { benefits, acute } = deriveProfile(answers);
+  const { benefits, acute, priority } = deriveProfile(answers);
   const acuteTags = new Set(userTags.filter((t) => t.startsWith('Ohne_') && t !== 'Ohne_Nichts'));
+  // Bedarfe der Angebote als Pseudo-Tags, damit sie wie Tags verglichen werden
+  const fundings = input.map((f) => ({ ...f, tags: withFacetTags(f) }));
   const freq = computeTagFrequencies(fundings);
   const eligible = makeEligibilityCheck(answers);
   const fitOf = makeFitAnalyzer(answers);
@@ -777,7 +860,12 @@ export function rankFundings<T extends MatchableFunding & { title?: string; rele
     const acuteBonus = !acute ? 0
       : offerTags.some((t) => acuteTags.has(t)) ? ACUTE_BONUS
       : offerTags.includes('Prekär') ? ACUTE_BONUS_GENERAL : 0;
-    const bonus = effect.bonus + acuteBonus;
+    // Vorrang für den Bedarf eines akuten oder dringenden Anliegens (derive.ts)
+    const priorityBonus = !priority ? 0
+      : offerTags.includes(bedarfTag(priority.bedarf)) ? priority.bonus
+      : offerTags.includes(nebenTag(priority.bedarf)) ? Math.round(priority.bonus * 0.4) : 0;
+    const titleBonus = priority?.akut && ACUTE_TITLE[priority.bedarf]?.test(f.title ?? '') ? ACUTE_TITLE_BONUS : 0;
+    const bonus = effect.bonus + acuteBonus + priorityBonus + titleBonus;
     const score = base > 0 || bonus > 0 ? Math.max(1, Math.round(base * effect.factor + bonus)) : 0;
     return { ...f, relevanceScore: score, benefitReason: effect.reason };
   });

@@ -228,7 +228,8 @@ const AnswerChips = ({ answers, large = false }: { answers: UserAnswers; large?:
   // Angaben, die nur als Rahmen dienen (Alter filtert hart, neutrale Antworten
   // wie „Deutsch“ oder „keine Beeinträchtigung“), erscheinen heller.
   // „Nichts davon“, „Möchte ich nicht sagen“ und „Weiß ich nicht“ sind keine Angaben
-  const chips = extractSelections(answers).filter((c) => !(NO_ANSWER_TAGS as readonly string[]).includes(c.tag));
+  // Das Thema steckt im Anliegen und erscheint nicht eigens
+  const chips = extractSelections(answers).filter((c) => !(NO_ANSWER_TAGS as readonly string[]).includes(c.tag) && c.questionId !== 'thema');
   const seen = new Set<string>();
   const unique = chips.filter((c) => (seen.has(c.option) ? false : (seen.add(c.option), true)));
   // Auf dem Handy zuerst nur wenige Angaben, damit die Treffer sichtbar bleiben
@@ -243,11 +244,12 @@ const AnswerChips = ({ answers, large = false }: { answers: UserAnswers; large?:
   return (
     <>
       {shown.map((c) => {
-        const meaningful = isMeaningfulTag(c.tag);
+        // Das Anliegen zählt nicht als Tag für die Punkte, ist aber die wichtigste Antwort
+        const meaningful = isMeaningfulTag(c.tag) || c.questionId === 'anliegen';
         return (
           <span
             key={`${c.questionId}:${c.option}`}
-            title={`${c.question} ${c.option}`}
+            title={c.assumed ? `${c.option}: ${tr('angenommen aus deinem Anliegen')}` : `${c.question} ${c.option}`}
             style={{
               font: `600 ${large ? 14 : 11.5}px ${FONT}`,
               padding: large ? '9px 14px' : '5px 10px',
@@ -255,7 +257,7 @@ const AnswerChips = ({ answers, large = false }: { answers: UserAnswers; large?:
               flex: 'none',
               background: meaningful ? 'var(--md-chip)' : 'var(--md-paper)',
               color: meaningful ? 'var(--md-ink-3)' : 'var(--md-ink-5)',
-              border: `1px ${meaningful ? 'solid' : 'dashed'} var(--md-line-strong)`,
+              border: `1px ${meaningful && !c.assumed ? 'solid' : 'dashed'} var(--md-line-strong)`,
               maxWidth: 260,
               whiteSpace: 'nowrap',
               overflow: 'hidden',
@@ -263,6 +265,7 @@ const AnswerChips = ({ answers, large = false }: { answers: UserAnswers; large?:
             }}
           >
             {c.option}
+            {c.assumed ? ` · ${tr('angenommen')}` : ''}
           </span>
         );
       })}
@@ -645,7 +648,9 @@ const REST_KEY = REST_GROUP_KEY;
 const reasonTitle = (group: ReasonGroup<Funding>) =>
   group.title
     ? tr(group.title)
-    : group.key === REST_KEY ? tr('Weitere Angebote für deine Altersgruppe') : tr('Weil du „{option}“ angeklickt hast', { option: group.option });
+    : group.key === REST_KEY ? tr('Weitere Angebote für deine Altersgruppe')
+    : group.assumed ? tr('Weil wir „{option}“ annehmen', { option: group.option })
+    : tr('Weil du „{option}“ angeklickt hast', { option: group.option });
 
 const ReasonHeading = ({ group, large = false }: { group: ReasonGroup<Funding>; large?: boolean }) => (
   <div style={{ padding: large ? '0 0 14px' : '26px 0 8px' }}>

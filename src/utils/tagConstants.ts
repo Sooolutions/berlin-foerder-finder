@@ -28,7 +28,7 @@ export const OHNE_DETAIL_TAGS = ["Ohne_Not", "Ohne_Bekannte", "Ohne_Öffentlich"
 /** Haushalt. Allein, Partner und Erwachsene dienen nur der Ableitung, Kinder, Schwangerschaft und Alleinerziehend tragen auch Angebote. */
 export const HAUSHALT_TAGS = ["Haushalt_Allein", "Haushalt_Partner", "Haushalt_Kinder_U6", "Haushalt_Kinder_6_17", "Haushalt_Erwachsene", "Haushalt_Schwanger", "Haushalt_Alleinerziehend"] as const;
 /** Bezogene Leistungen. Sie werden über die Felder benefit_type und requires_benefits abgeglichen, nicht über Tags. */
-export const LEISTUNG_TAGS = ["Leistung_Bürgergeld", "Leistung_ALG1", "Leistung_Wohngeld", "Leistung_Kinderzuschlag", "Leistung_BAföG", "Leistung_Rente", "Leistung_Grundsicherung", "Leistung_AsylbLG", "Leistung_Keine"] as const;
+export const LEISTUNG_TAGS = ["Leistung_Bürgergeld", "Leistung_ALG1", "Leistung_Wohngeld", "Leistung_Kinderzuschlag", "Leistung_BAföG", "Leistung_Rente", "Leistung_Grundsicherung", "Leistung_AsylbLG", "Leistung_Unterhaltsvorschuss", "Leistung_Elterngeld", "Leistung_Keine"] as const;
 /** Antworten ohne Inhalt: „Nichts davon“, „Möchte ich nicht sagen“, „Weiß ich nicht“. */
 export const NO_ANSWER_TAGS = ["Nichts", "KeineAngabe", "Unbekannt"] as const;
 
@@ -54,6 +54,8 @@ export const EXCLUDED_FROM_SCORING = new Set<string>([
   "Beeinträchtigung_Nein", "Finanzen_regelmäßig-gut", "Ohne_Nichts",
   "Deutsch", "Wohnen_Familie", "Sonstiges",
   "Haushalt_Allein", "Haushalt_Partner", "Haushalt_Erwachsene",
+  // „Ja“ bei der Gesundheitsfrage sagt allein nichts, die Art der Einschränkung zählt
+  "Gesundheit_Ja",
   ...AGE_TAGS, ...LEISTUNG_TAGS, ...NO_ANSWER_TAGS,
 ]);
 
