@@ -1,9 +1,9 @@
 
 import { UserAnswers } from "@/context/QuestionnaireContext";
-import { getOptionLabel, getQuestionData, getQuestionText, picked } from "@/data/questionnaireData";
+import { getOptionLabel, getQuestionData, getQuestionText, hasChildren, picked } from "@/data/questionnaireData";
 import { tr } from "@/i18n/LanguageContext";
 import { benefitEffect, type BenefitEffect } from "@/questionnaire/benefits";
-import { ANLIEGEN_BY_ID, bedarfTag, nebenTag, themaOf } from "@/questionnaire/anliegen";
+import { ANLIEGEN_BY_ID, anliegenOf, bedarfeOf, bedarfTag, nebenTag, themaOf } from "@/questionnaire/anliegen";
 import { deriveProfile, deriveTags, type DerivedTag } from "@/questionnaire/derive";
 import { computePath } from "@/questionnaire/flow";
 import { ACTIVITY_TAGS, AGE_TAGS, EXCLUDED_FROM_SCORING, NATIONALITY_TAGS } from "@/utils/tagConstants";
@@ -195,9 +195,10 @@ const COMPATIBLE: Record<string, string[]> = {
   Miete: ['Miete', 'WG', 'Wohnheim'],
   WG: ['Miete', 'WG', 'Wohnheim'],
   Wohnheim: ['Miete', 'WG', 'Wohnheim'],
-  Wohnen_Familie: ['Wohnen_Familie', 'WG', 'Wohnheim'],
-  // Wer in einer Einrichtung lebt, zieht oft bald aus: Azubiwohnen, Wohnheim und WG passen
-  Betreuung: ['Betreuung', 'Wohnheim', 'WG'],
+  // Wer bei der Familie oder in einer Einrichtung lebt, sucht oft die erste
+  // eigene Wohnung: Mietwohnung, Azubiwohnen, Wohnheim und WG passen
+  Wohnen_Familie: ['Wohnen_Familie', 'Miete', 'WG', 'Wohnheim'],
+  Betreuung: ['Betreuung', 'Miete', 'Wohnheim', 'WG'],
   Prekär: ['Prekär', 'Ohne_Bekannte', 'Ohne_Not', 'Ohne_Öffentlich', 'Ohne_Fahrzeug', 'Ohne_Nichts'],
   // Wer gar nicht auskommt, für den passen auch Angebote für knappe Kassen
   'Finanzen_Prekär': ['Finanzen_Prekär', 'Finanzen_regelmäßig-knapp'],
@@ -237,11 +238,17 @@ export interface MatchableFunding {
  * (Bedarf_<wert> für den Hauptzweck, BedarfNeben_<wert> für Nebenbedarfe).
  * So vergleicht das bisherige Ranking die Facette Bedarf wie einen Tag.
  */
-export const withFacetTags = (f: { tags: string[] | null; bedarf_primaer?: string | null; bedarf_sekundaer?: string[] | null }): string[] => {
-  const tags = (f.tags ?? []).filter((t) => !t.startsWith('Bedarf_') && !t.startsWith('BedarfNeben_'));
+/** Angebote, die im Titel ausdrücklich nur für Menschen ohne Wohnung sind */
+const HOMELESS_TITLE = /wohnungslos|obdachlos|ohne (feste )?wohnung|straßenkind/i;
+/** Pseudo-Tag für Angebote nur für Menschen ohne Wohnung (siehe makeFitAnalyzer) */
+export const HOMELESS_TAG = 'Zielgruppe_Wohnungslos';
+
+export const withFacetTags = (f: { tags: string[] | null; title?: string | null; bedarf_primaer?: string | null; bedarf_sekundaer?: string[] | null }): string[] => {
+  const tags = (f.tags ?? []).filter((t) => !t.startsWith('Bedarf_') && !t.startsWith('BedarfNeben_') && t !== HOMELESS_TAG);
   const extra = [
     ...(f.bedarf_primaer ? [bedarfTag(f.bedarf_primaer)] : []),
     ...(f.bedarf_sekundaer ?? []).map(nebenTag),
+    ...(HOMELESS_TITLE.test(f.title ?? '') ? [HOMELESS_TAG] : []),
   ];
   return extra.length ? [...tags, ...extra] : f.tags ?? [];
 };
@@ -308,7 +315,7 @@ export const makeEligibilityCheck = (answers: UserAnswers) => {
 
 /** Trägt ein Tag Information für das Matching (siehe EXCLUDED_FROM_SCORING)? */
 /** Antworten auf Thema und Anliegen sind keine Tags, sie wirken über Bedarfe und Brückentabelle. */
-const QUESTION_ONLY = /^(Thema|Anliegen)_/;
+const QUESTION_ONLY = /^(Thema|Anliegen|Zielgruppe)_/;
 export const isMeaningfulTag = (tag: string): boolean => !EXCLUDED_FROM_SCORING.has(tag) && !QUESTION_ONLY.test(tag);
 
 const NATIONALITY_WEIGHTS: Record<string, number> = {
@@ -455,12 +462,18 @@ export interface FitInfo {
   matchedFamilies: Set<string>;
   /** Themenbereiche, in denen das Angebot erkennbar auf eine andere Lebenslage zielt */
   contradictions: number;
-  /** Widerspruch bei der Wohnsituation (z. B. Angebot nur für Eigentum) */
+  /**
+   * Widerspruch bei der Wohnsituation: Das Angebot dreht sich ums Wohnen und
+   * gilt für eine andere Lage, oder es gilt nur für andere Wohnformen (z. B.
+   * Lastenzuschuss nur für Eigentum)
+   */
   housingConflict: boolean;
   /** Angebot nur für andere Tätigkeiten gedacht (z. B. Rente bei Studium) */
   activityConflict: boolean;
-  /** Angebot nur für Alleinerziehende, im Haushalt lebt aber eine Partnerin oder ein Partner */
+  /** Angebot nur für Alleinerziehende mit Partnerin oder Partner im Haushalt, oder nur für Schwangere ohne Schwangerschaft */
   householdConflict?: boolean;
+  /** Angebot vor allem für Menschen mit Behinderung, angegeben ist aber keine gesundheitliche Einschränkung */
+  healthConflict?: boolean;
 }
 
 /**
@@ -504,6 +517,13 @@ export const makeFitAnalyzer = (answers: UserAnswers) => {
   // bestimmte Zielgruppe eine Punktzahl. Angebote nur für Alleinerziehende
   // passen nicht, wenn eine Partnerin oder ein Partner im Haushalt lebt.
   const withPartner = picked(answers, 'haushalt', 'Haushalt_Partner');
+  // Wer den Haushalt angegeben hat und kein Kind erwartet, braucht keine Angebote
+  // nur für Schwangere. Wer keine gesundheitliche Einschränkung angibt, braucht
+  // keine Angebote, deren Hauptzweck Hilfe bei Behinderung ist, außer für Kinder.
+  const householdKnown = answers.haushalt !== undefined;
+  const expecting = picked(answers, 'haushalt', 'Haushalt_Schwanger') || anliegenOf(answers)?.id === 'Anliegen_KindKommt';
+  const noImpairment = picked(answers, 'gesundheit', 'Beeinträchtigung_Nein');
+  const withChildren = hasChildren(answers);
   const meaningful = new Set(all.filter((s) => isMeaningfulTag(s.tag)).map((s) => s.tag));
 
   return (fundingTags: string[] | null): FitInfo => {
@@ -517,12 +537,20 @@ export const makeFitAnalyzer = (answers: UserAnswers) => {
     let housingConflict = false;
     let activityConflict = false;
     let householdConflict = false;
+    let healthConflict = false;
 
-    // Haushalt: Angebot ausschließlich für Alleinerziehende
+    // Haushalt: Angebot ausschließlich für Alleinerziehende oder für Schwangere
     const offerHousehold = tags.filter((t) => t.startsWith('Haushalt_'));
-    if (withPartner && offerHousehold.length > 0 && offerHousehold.every((t) => t === 'Haushalt_Alleinerziehend')) {
+    if ((withPartner && offerHousehold.length > 0 && offerHousehold.every((t) => t === 'Haushalt_Alleinerziehend'))
+      || (householdKnown && !expecting && offerHousehold.length > 0 && offerHousehold.every((t) => t === 'Haushalt_Schwanger'))) {
       contradictions++;
       householdConflict = true;
+    }
+    // Gesundheit: Angebot vor allem für Menschen mit Behinderung
+    if (noImpairment && tags.includes(DISABILITY_TAG)
+      && !(withChildren && tags.some((t) => t === 'U18' || t.startsWith('Haushalt_Kinder')))) {
+      contradictions++;
+      healthConflict = true;
     }
 
     // Tätigkeit
@@ -535,17 +563,29 @@ export const makeFitAnalyzer = (answers: UserAnswers) => {
       }
     }
 
-    // Übrige Themenbereiche
+    // Übrige Themenbereiche. Zwei Arten von Tags werden in der Datenbank meist
+    // ergänzend vergeben und widersprechen deshalb nur eingeschränkt.
+    // Staatsangehörigkeiten nennen oft nur Sprachen oder zusätzliche Zielgruppen,
+    // sie widersprechen nur bei erkennbar migrationsspezifischen Angeboten.
+    // Wohnlagen wie Prekär, Ohne_…, Heim oder Betreuung sagen bei Angeboten,
+    // die sich nicht ums Wohnen drehen, nur, dass sie auch in dieser Lage
+    // helfen (Tafel, Hilfetelefon, Pflegestützpunkt). Dort widersprechen nur
+    // Wohnformen wie Miete oder Eigentum. Angebote ausdrücklich für Menschen
+    // ohne Wohnung erkennt der Titel (HOMELESS_TAG).
+    const housingOffer = HOUSING_BEDARF_TAGS.some((t) => tags.includes(t)) || tags.includes(HOMELESS_TAG);
+    const migrationOffer = tags.includes('Herausforderung_Deutschland');
     userByFamily.forEach((userTags, fam) => {
       if (fam === 'activity' || !EXCLUSIVE_FAMILIES.has(fam)) return;
       if (fam === 'finance' && !financeOk) return;
-      const offerTags = tags.filter((t) => !AGE_TAG_SET.has(t) && tagFamily(t) === fam);
+      if (fam === 'origin' && !migrationOffer) return;
+      const offerTags = tags.filter((t) => !AGE_TAG_SET.has(t) && tagFamily(t) === fam
+        && (fam !== 'housing' || housingOffer || DWELLING_TAGS.has(t)));
       if (offerTags.length > 0 && !offerTags.some((t) => userTags.has(t))) {
         contradictions++;
         if (fam === 'housing') housingConflict = true;
       }
     });
-    return { matchedFamilies, contradictions, housingConflict, activityConflict, householdConflict };
+    return { matchedFamilies, contradictions, housingConflict, activityConflict, householdConflict, healthConflict };
   };
 };
 
@@ -555,8 +595,31 @@ export const makeFitAnalyzer = (answers: UserAnswers) => {
  * Bedarf bei Gesundheit, Finanzen oder Wohnen trifft. Allgemeine Wünsche
  * oder Herausforderungen allein reichen dafür nicht.
  */
+const HOUSING_BEDARF_TAGS = ['notversorgung', 'wohnung_finden', 'wohnung_erhalten'].map(bedarfTag);
+const DISABILITY_TAG = bedarfTag('behinderung');
+// Wohnformen, die auch bei Angeboten außerhalb des Wohnens ausschließen (Lastenzuschuss nur für Eigentum).
+// Bei der Familie wohnen gehört nicht dazu: Es steht etwa beim Frauenhaus nur ergänzend.
+const DWELLING_TAGS = new Set(['Miete', 'Eigentum', 'WG', 'Wohnheim']);
+
+/** Hauptbedarfe, denen das gewählte Anliegen dient, als Pseudo-Tags */
+export const concernTags = (answers: UserAnswers): Set<string> =>
+  new Set(bedarfeOf(anliegenOf(answers)).map((b) => bedarfTag(b.bedarf)));
+
+/**
+ * Bleibt ein Angebot trotz Widerspruch zur Lage? Ja, wenn sein Hauptzweck
+ * einem Bedarf des Anliegens entspricht und weder Wohnform noch Haushalt es
+ * ausdrücklich ausschließen. Tätigkeits-Tags beschreiben oft nur, wer ein
+ * Angebot häufig nutzt. Solche Angebote stehen hinter passenden, fallen aber
+ * nicht heraus.
+ */
+export const rescuedByConcern = (fit: FitInfo, tags: string[], concern: Set<string>): boolean =>
+  !fit.householdConflict && !fit.housingConflict && !fit.healthConflict && tags.some((t) => concern.has(t));
+
+/** Gewicht für Angebote, die nur über das Anliegen bleiben: Sie stehen hinter passenden. */
+const RESCUE_FACTOR = 0.6;
+
 export const contradictsSituation = (fit: FitInfo): boolean => {
-  if (fit.housingConflict || fit.householdConflict) return true;
+  if (fit.housingConflict || fit.householdConflict || fit.healthConflict) return true;
   if (fit.activityConflict && ![...fit.matchedFamilies].some((f) => NEED_FAMILIES.has(f))) return true;
   return fit.contradictions > fit.matchedFamilies.size;
 };
@@ -682,6 +745,7 @@ export function buildReasonGroups<T extends { id: string; title?: string; tags: 
 ): ReasonGroup<T>[] {
   const used = new Set<string>(options.exclude ?? []);
   const fitOf = makeFitAnalyzer(answers);
+  const concern = concernTags(answers);
 
   // Abgeleitete Tags gehören zur Antwort, aus der sie folgen. So zeigt die
   // Zeile „Weil du … oft knapp angeklickt hast“ auch Angebote für finanzielle
@@ -700,7 +764,7 @@ export function buildReasonGroups<T extends { id: string; title?: string; tags: 
 
   const scored = fundings
     .map((f) => ({ f, fit: fitOf(f.tags) }))
-    .filter(({ f, fit }) => benefitRelevant(f) || !contradictsSituation(fit))
+    .filter(({ f, fit }) => benefitRelevant(f) || !contradictsSituation(fit) || rescuedByConcern(fit, f.tags ?? [], concern))
     .sort((a, b) => (b.f.relevanceScore ?? 0) - (a.f.relevanceScore ?? 0));
 
   const groups: ReasonGroup<T>[] = [];
@@ -844,6 +908,7 @@ export function rankFundings<T extends MatchableFunding & { title?: string; rele
   const freq = computeTagFrequencies(fundings);
   const eligible = makeEligibilityCheck(answers);
   const fitOf = makeFitAnalyzer(answers);
+  const concern = concernTags(answers);
 
   // Leistungsangaben (benefits.ts): Ein vermutlich zusätzlicher Anspruch oder
   // eine erfüllte Voraussetzung macht ein Angebot passend, auch wenn es für
@@ -851,15 +916,15 @@ export function rankFundings<T extends MatchableFunding & { title?: string; rele
   // ausgeschlossene Leistungen rücken nach hinten.
   const candidates = fundings
     .filter((f) => eligible(f))
-    .map((f) => ({ f, effect: benefitEffect(f, benefits) }))
-    .filter(({ f, effect }) => {
-      const fit = fitOf(f.tags);
+    .map((f) => ({ f, effect: benefitEffect(f, benefits), fit: fitOf(f.tags) }))
+    .filter(({ f, effect, fit }) => {
       // Eine andere Wohnform schließt weiterhin aus (z. B. Lastenzuschuss nur für Eigentum)
       if (benefitRelevant({ benefitReason: effect.reason })) return !fit.housingConflict;
-      return !contradictsSituation(fit);
+      return !contradictsSituation(fit) || rescuedByConcern(fit, f.tags ?? [], concern);
     });
-  const scored = candidates.map(({ f, effect }) => {
-    const base = computeRelevanceScore(f.tags ?? [], userTags, freq, factors);
+  const scored = candidates.map(({ f, effect, fit }) => {
+    const rescued = !benefitRelevant({ benefitReason: effect.reason }) && contradictsSituation(fit);
+    const base = computeRelevanceScore(f.tags ?? [], userTags, freq, factors) * (rescued ? RESCUE_FACTOR : 1);
     // Bei akuter Wohnungslosigkeit stehen Notangebote vor allem anderen, und
     // unter ihnen die für genau diese Lage (etwa draußen schlafen)
     const offerTags = f.tags ?? [];
@@ -870,7 +935,8 @@ export function rankFundings<T extends MatchableFunding & { title?: string; rele
     const priorityBonus = !priority ? 0
       : offerTags.includes(bedarfTag(priority.bedarf)) ? priority.bonus
       : offerTags.includes(nebenTag(priority.bedarf)) ? Math.round(priority.bonus * 0.4) : 0;
-    const titleBonus = priority?.akut && ACUTE_TITLE[priority.bedarf]?.test(f.title ?? '') ? ACUTE_TITLE_BONUS : 0;
+    // Bei akuten und dringenden Anliegen zuerst Hilfe am selben Tag, etwa Hilfetelefon oder Frauenhaus
+    const titleBonus = priority && ACUTE_TITLE[priority.bedarf]?.test(f.title ?? '') ? ACUTE_TITLE_BONUS : 0;
     const bonus = effect.bonus + acuteBonus + priorityBonus + titleBonus;
     const score = base > 0 || bonus > 0 ? Math.max(1, Math.round(base * effect.factor + bonus)) : 0;
     return { ...f, relevanceScore: score, benefitReason: effect.reason };

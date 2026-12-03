@@ -60,6 +60,10 @@ export const CATEGORY_SCHEMES: Record<string, Scheme> = {
 
 const PALETTE = Object.values(CATEGORY_SCHEMES);
 
+/** Top-Treffer: weiße Fläche mit einem Hauch der Kategoriefarbe oben rechts */
+export const heroSurface = (s: Scheme): string =>
+  `radial-gradient(120% 130% at 100% 0%, ${s.chipBg} 0%, #fff 58%)`;
+
 /** Farbschema eines Angebots nach seiner ersten Kategorie, sonst stabil über die id */
 export const schemeOf = (funding: { id?: string; categories?: string[] | null }): Scheme => {
   const cat = funding.categories?.find((c) => CATEGORY_SCHEMES[c]);

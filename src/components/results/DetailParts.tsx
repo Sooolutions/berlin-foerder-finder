@@ -120,9 +120,9 @@ export const CategoryChip = ({
   );
 };
 
-/** Weißes Innenfeld, auf dem Detailinhalte über getönten Karten liegen. */
-export const DetailPanel = ({ children }: { children: React.ReactNode }) => (
-  <div style={{ background: '#fff', borderRadius: r(-2), padding: '22px 24px' }}>{children}</div>
+/** Innenfeld für Detailinhalte: weiß auf farbigen Flächen, im Papierton auf weißen Kacheln. */
+export const DetailPanel = ({ children, tone = 'white' }: { children: React.ReactNode; tone?: 'white' | 'paper' }) => (
+  <div style={{ background: tone === 'paper' ? 'var(--md-paper)' : '#fff', borderRadius: r(-2), padding: '22px 24px' }}>{children}</div>
 );
 
 /** Runder Schließen-Button. */

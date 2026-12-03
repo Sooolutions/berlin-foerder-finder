@@ -11,7 +11,7 @@ import {
 import { NO_ANSWER_TAGS } from "@/utils/tagConstants";
 import DetailSheet from './DetailSheet';
 import { ApplyButton, CategoryChip, CloseButton, DetailPanel, DetailRows } from './DetailParts';
-import { categoryOf, r, schemeOf } from './resultsTheme';
+import { categoryOf, heroSurface, r, schemeOf } from './resultsTheme';
 import { useCountUp } from './useCountUp';
 import PrintResults from './PrintResults';
 import { tr } from '@/i18n/LanguageContext';
@@ -394,9 +394,9 @@ const ExpandableCard = ({
 }) => {
   const scheme = schemeOf(funding);
 
+  // Weiße Kachel, die Kategoriefarbe steckt im Streifen oben und im Chip
   const base: React.CSSProperties = {
-    background: scheme.cardBg,
-    border: `1px solid ${scheme.cardBorder}`,
+    borderTop: `4px solid ${scheme.accent}`,
     borderRadius: r(2),
     cursor: 'pointer',
   };
@@ -405,6 +405,7 @@ const ExpandableCard = ({
     return (
       <div
         onClick={onToggle}
+        className="md-tile"
         style={{ ...base, padding: 20, minHeight: 186, display: 'flex', flexDirection: 'column' }}
       >
         <div style={{ display: 'flex', flexDirection: 'column', flex: 1 }}>
@@ -430,9 +431,13 @@ const ExpandableCard = ({
       onClick={onToggle}
       style={{
         ...base,
+        background: '#fff',
+        borderLeft: '1px solid rgba(20, 22, 43, 0.07)',
+        borderRight: '1px solid rgba(20, 22, 43, 0.07)',
+        borderBottom: '1px solid rgba(20, 22, 43, 0.07)',
         gridColumn: '1 / -1',
         padding: 28,
-        boxShadow: '0 10px 34px rgba(0,0,0,.07)',
+        boxShadow: 'var(--md-shadow-md)',
       }}
     >
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 18 }}>
@@ -447,7 +452,7 @@ const ExpandableCard = ({
       </div>
 
       <div style={{ marginTop: 20 }}>
-        <DetailPanel>
+        <DetailPanel tone="paper">
           <div
             style={{
               display: 'grid',
@@ -669,13 +674,11 @@ const RailCard = ({ funding, onOpen }: { funding: Funding; onOpen: () => void })
   return (
     <div
       onClick={onOpen}
-      className="snap-start md-lift"
+      className="snap-start md-tile"
       style={{
         flex: 'none',
         width: 178,
         height: 152,
-        background: scheme.cardBg,
-        border: `1px solid ${scheme.cardBorder}`,
         borderTop: `4px solid ${scheme.accent}`,
         borderRadius: r(),
         padding: 16,
@@ -849,10 +852,12 @@ const ResultsScreen = ({ fundings: allFundings, answers }: { fundings: Funding[]
             {/* Top-Treffer */}
             <div
               onClick={() => setSheetFunding(hero)}
+              className="md-tile"
               style={{
                 borderRadius: r(3),
                 padding: 22,
-                background: heroScheme.heroBg,
+                background: heroSurface(heroScheme),
+                borderTop: `5px solid ${heroScheme.accent}`,
                 color: heroScheme.ink,
                 display: 'flex',
                 flexDirection: 'column',
@@ -870,8 +875,7 @@ const ResultsScreen = ({ fundings: allFundings, answers }: { fundings: Funding[]
                     style={{
                       font: `700 14px ${FONT}`,
                       color: heroScheme.ink,
-                      background: 'rgba(255,255,255,.75)',
-                      border: '1px solid rgba(0,0,0,.05)',
+                      background: heroScheme.chipBg,
                       padding: '9px 14px',
                       borderRadius: r(-5),
                     }}
@@ -906,15 +910,13 @@ const ResultsScreen = ({ fundings: allFundings, answers }: { fundings: Funding[]
                       <div
                         key={funding.id}
                         onClick={() => setSheetFunding(funding)}
-                        className="md-rise"
+                        className="md-rise md-tile"
                         style={{
                           ['--md-delay' as string]: `${80 + i * 60}ms`,
                           display: 'flex',
                           gap: 13,
                           alignItems: 'flex-start',
                           padding: 14,
-                          border: `1px solid ${scheme.cardBorder}`,
-                          background: scheme.cardBg,
                           borderRadius: r(-2),
                           cursor: 'pointer',
                         }}
@@ -925,7 +927,7 @@ const ResultsScreen = ({ fundings: allFundings, answers }: { fundings: Funding[]
                             height: 32,
                             flex: 'none',
                             borderRadius: r(-5),
-                            background: 'rgba(255,255,255,.75)',
+                            background: scheme.chipBg,
                             color: scheme.accent,
                             display: 'flex',
                             alignItems: 'center',
@@ -1062,11 +1064,12 @@ const ResultsScreen = ({ fundings: allFundings, answers }: { fundings: Funding[]
               {/* Top-Treffer — klappt an Ort und Stelle auf */}
               <div
                 onClick={() => toggleCard(hero.id)}
-                className="md-rise md-lift"
+                className="md-rise md-tile"
                 style={{
                   borderRadius: r(3),
                   padding: openId === hero.id ? 28 : '30px 32px',
-                  background: heroScheme.heroBg,
+                  background: heroSurface(heroScheme),
+                  borderTop: `5px solid ${heroScheme.accent}`,
                   color: heroScheme.ink,
                   display: 'flex',
                   flexDirection: 'column',
@@ -1097,7 +1100,7 @@ const ResultsScreen = ({ fundings: allFundings, answers }: { fundings: Funding[]
                       />
                     </div>
                     <div style={{ marginTop: 20 }}>
-                      <DetailPanel>
+                      <DetailPanel tone="paper">
                         <div
                           style={{
                             display: 'grid',
@@ -1135,8 +1138,7 @@ const ResultsScreen = ({ fundings: allFundings, answers }: { fundings: Funding[]
                             style={{
                               font: `700 15px ${FONT}`,
                               color: heroScheme.ink,
-                              background: 'rgba(255,255,255,.75)',
-                              border: '1px solid rgba(0,0,0,.05)',
+                              background: heroScheme.chipBg,
                               padding: '10px 16px',
                               borderRadius: r(-5),
                             }}
@@ -1172,15 +1174,13 @@ const ResultsScreen = ({ fundings: allFundings, answers }: { fundings: Funding[]
                       <div
                         key={funding.id}
                         onClick={() => toggleCard(funding.id)}
-                        className="md-rise md-lift"
+                        className="md-rise md-tile"
                         style={{
                           ['--md-delay' as string]: `${120 + i * 70}ms`,
                           padding: isOpen ? 18 : 14,
-                          border: `1px solid ${scheme.cardBorder}`,
-                          background: scheme.cardBg,
                           borderRadius: r(-2),
                           cursor: 'pointer',
-                          boxShadow: isOpen ? '0 8px 26px rgba(0,0,0,.07)' : undefined,
+                          boxShadow: isOpen ? 'var(--md-shadow-md)' : undefined,
                         }}
                       >
                         <div style={{ display: 'flex', gap: 13, alignItems: isOpen ? 'flex-start' : 'center' }}>
@@ -1190,7 +1190,7 @@ const ResultsScreen = ({ fundings: allFundings, answers }: { fundings: Funding[]
                               height: 32,
                               flex: 'none',
                               borderRadius: r(-5),
-                              background: 'rgba(255,255,255,.75)',
+                              background: scheme.chipBg,
                               color: scheme.accent,
                               display: 'flex',
                               alignItems: 'center',
@@ -1229,7 +1229,7 @@ const ResultsScreen = ({ fundings: allFundings, answers }: { fundings: Funding[]
 
                         {isOpen && (
                           <div style={{ marginTop: 16 }}>
-                            <DetailPanel>
+                            <DetailPanel tone="paper">
                               <div
                                 style={{
                                   font: `400 14.5px/1.65 ${FONT}`,

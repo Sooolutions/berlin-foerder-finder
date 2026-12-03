@@ -68,6 +68,7 @@
     --md-shadow-sm: 0 1px 0 rgba(20, 22, 43, 0.04), 0 1px 3px rgba(20, 22, 43, 0.05);
     --md-shadow-md: 0 14px 34px -14px rgba(20, 22, 43, 0.22), 0 2px 6px rgba(20, 22, 43, 0.04);
     --md-shadow-lg: 0 30px 70px -28px rgba(20, 22, 43, 0.35);
+    --md-shadow-tile: 0 1px 2px rgba(20, 22, 43, 0.06), 0 10px 24px -14px rgba(20, 22, 43, 0.24);
     --md-ease: cubic-bezier(0.22, 1, 0.36, 1);
     --md-origin: left;
   }
@@ -191,6 +192,24 @@
   .md-lift:hover {
     transform: translateY(-1px);
     box-shadow: var(--md-shadow-sm);
+  }
+  /* Weiße Kachel mit Schatten auf der Ergebnisseite. Die Kategoriefarbe tragen nur Elemente auf der Kachel. */
+  .md-tile {
+    background: #fff;
+    border: 1px solid rgba(20, 22, 43, 0.07);
+    box-shadow: var(--md-shadow-tile);
+    transition: transform 0.25s var(--md-ease), box-shadow 0.25s var(--md-ease);
+  }
+  .md-tile:hover {
+    transform: translateY(-2px);
+    box-shadow: var(--md-shadow-md);
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .md-tile,
+    .md-tile:hover {
+      transition: none;
+      transform: none;
+    }
   }
   .md-press {
     transition: transform 0.2s var(--md-ease), filter 0.2s, background-color 0.2s;
