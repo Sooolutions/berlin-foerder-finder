@@ -5,7 +5,6 @@ import Header from '@/components/layout/Header';
 import Footer from '@/components/layout/Footer';
 import { useFundingResults } from '@/hooks/useFundingResults';
 import { useQuestionnaire } from '@/context/QuestionnaireContext';
-import { Button } from '@/components/ui/button';
 import { ArrowRight, Loader2 } from 'lucide-react';
 import ResultsScreen from '@/components/results/ResultsScreen';
 import { getActiveAnswers } from '@/utils/answerMappingUtils';
@@ -17,6 +16,17 @@ import { anliegenOf } from '@/questionnaire/anliegen';
 import { QuickExit } from '@/components/questionnaire/QuestionnaireParts';
 
 const NO_FUNDINGS: Funding[] = [];
+
+/** Dunkle Pille wie die Hauptaktion auf der Startseite */
+const PillButton = ({ onClick, children }: { onClick: () => void; children: ReactNode }) => (
+  <button
+    type="button"
+    onClick={onClick}
+    className="md-press inline-flex h-12 items-center rounded-full bg-[var(--md-ink)] px-6 text-[15px] font-semibold text-white"
+  >
+    {children}
+  </button>
+);
 
 // Catches render errors in the grid so the page never shows a blank white screen
 class GridErrorBoundary extends Component<
@@ -117,10 +127,12 @@ const Results = () => {
       <div className="min-h-screen flex flex-col bg-[var(--md-paper)]">
         <Header />
         <main className="flex-grow container mx-auto px-4 py-12">
-          <div className="flex flex-col items-center justify-center min-h-[400px] space-y-4">
-            <Loader2 className="h-12 w-12 animate-spin text-blue-600" />
-            <p className="text-lg text-gray-600">{tr("Wir durchsuchen alle verfügbaren Angebote für dich...")}</p>
-            <p className="text-sm text-gray-500">{tr("Das dauert nur einen Moment")}</p>
+          <div className="flex flex-col items-center justify-center min-h-[400px] gap-3 text-center">
+            <Loader2 className="h-10 w-10 animate-spin text-[var(--md-brand)]" />
+            <p className="mt-2 font-[family-name:var(--md-font-display)] text-[22px] font-extrabold tracking-[-0.02em] text-[var(--md-ink)]">
+              {tr("Wir durchsuchen alle verfügbaren Angebote für dich...")}
+            </p>
+            <p className="text-[15px] text-[var(--md-ink-4)]">{tr("Das dauert nur einen Moment")}</p>
           </div>
         </main>
         <Footer />
@@ -133,14 +145,12 @@ const Results = () => {
       <div className="min-h-screen flex flex-col bg-[var(--md-paper)]">
         <Header />
         <main className="flex-grow container mx-auto px-4 py-12">
-          <div className="text-center my-12 max-w-md mx-auto">
-            <div className="bg-red-50 border border-red-200 rounded-lg p-8">
-              <p className="text-xl font-bold mb-4 text-red-800">{tr("Es ist ein Fehler aufgetreten")}</p>
-              <p className="text-red-600 mb-6">{tr("Bitte versuche es später erneut.")}</p>
-              <Button onClick={() => navigate('/')} className="bg-blue-600 hover:bg-blue-700">
-                {tr("Neue Suche starten")}
-              </Button>
-            </div>
+          <div className="my-12 mx-auto max-w-md rounded-[26px] border border-[var(--md-line)] bg-[var(--md-surface)] p-8 text-center shadow-[var(--md-shadow-sm)]">
+            <p className="mb-3 font-[family-name:var(--md-font-display)] text-[24px] font-extrabold tracking-[-0.02em] text-[var(--md-ink)]">
+              {tr("Es ist ein Fehler aufgetreten")}
+            </p>
+            <p className="mb-6 text-[var(--md-ink-3)]">{tr("Bitte versuche es später erneut.")}</p>
+            <PillButton onClick={() => navigate('/')}>{tr("Neue Suche starten")}</PillButton>
           </div>
         </main>
         <Footer />
@@ -153,26 +163,23 @@ const Results = () => {
       <div className="min-h-screen flex flex-col bg-[var(--md-paper)]">
         <Header />
         <main className="flex-grow container mx-auto px-4 py-12">
-          <div className="text-center my-12 max-w-2xl mx-auto">
-            <div className="bg-blue-50 border border-blue-200 rounded-lg p-8">
-              <p className="text-xl font-bold mb-4 text-blue-800">{tr("Keine passenden Angebote gefunden")}</p>
-              <p className="text-gray-600 mb-6">
-                {tr("Versuche es mit anderen Kriterien oder kontaktiere direkt die Beratungsstellen.")}
-              </p>
-              <div className="flex flex-wrap gap-4 justify-center">
-                <Button onClick={() => navigate('/')} className="bg-blue-600 hover:bg-blue-700">
-                  {tr("Neue Suche starten")}
-                </Button>
-                <Button variant="outline" asChild>
-                  <a
-                    href="https://berlin.de/sen/soziales/themen/soziale-sicherung/"
-                    target="_blank"
-                    rel="noopener noreferrer"
-                  >
-                    {tr("Beratung finden")}
-                  </a>
-                </Button>
-              </div>
+          <div className="my-12 mx-auto max-w-2xl rounded-[26px] border border-[var(--md-line)] bg-[var(--md-surface)] p-8 text-center shadow-[var(--md-shadow-sm)]">
+            <p className="mb-3 font-[family-name:var(--md-font-display)] text-[26px] font-extrabold tracking-[-0.025em] text-[var(--md-ink)]">
+              {tr("Keine passenden Angebote gefunden")}
+            </p>
+            <p className="mx-auto mb-7 max-w-md text-[var(--md-ink-3)]">
+              {tr("Versuche es mit anderen Kriterien oder kontaktiere direkt die Beratungsstellen.")}
+            </p>
+            <div className="flex flex-wrap items-center justify-center gap-3">
+              <PillButton onClick={() => navigate('/')}>{tr("Neue Suche starten")}</PillButton>
+              <a
+                href="https://berlin.de/sen/soziales/themen/soziale-sicherung/"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex h-12 items-center rounded-full border-[1.5px] border-[var(--md-line-strong)] bg-[var(--md-surface)] px-6 text-[15px] font-semibold text-[var(--md-ink)] transition-colors hover:border-[var(--md-ink)]"
+              >
+                {tr("Beratung finden")}
+              </a>
             </div>
           </div>
         </main>
@@ -184,7 +191,7 @@ const Results = () => {
   return (
     <div className="min-h-screen flex flex-col bg-[var(--md-paper)] print:min-h-0 print:bg-white">
       <Header />
-      <main className="flex-grow container mx-auto px-4 lg:px-8 py-8 print:max-w-none print:p-0">
+      <main className="flex-grow container mx-auto px-4 lg:px-8 lg:max-w-[1264px] py-8 lg:pt-10 lg:pb-20 print:max-w-none print:p-0">
         {anliegenOf(activeAnswers)?.quickExit && (
           <div className="print:hidden" style={{ display: 'flex', justifyContent: 'flex-end', marginBottom: 12 }}>
             <QuickExit />

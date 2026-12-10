@@ -86,6 +86,8 @@
   html {
     scroll-behavior: smooth;
     -webkit-text-size-adjust: 100%;
+    /* Platz für die Bildlaufleiste bleibt reserviert, damit die Seite nicht springt, wenn ein Dialog das Scrollen sperrt */
+    scrollbar-gutter: stable;
   }
 
   /*
@@ -192,24 +194,6 @@
   .md-lift:hover {
     transform: translateY(-1px);
     box-shadow: var(--md-shadow-sm);
-  }
-  /* Weiße Kachel mit Schatten auf der Ergebnisseite. Die Kategoriefarbe tragen nur Elemente auf der Kachel. */
-  .md-tile {
-    background: #fff;
-    border: 1px solid rgba(20, 22, 43, 0.07);
-    box-shadow: var(--md-shadow-tile);
-    transition: transform 0.25s var(--md-ease), box-shadow 0.25s var(--md-ease);
-  }
-  .md-tile:hover {
-    transform: translateY(-2px);
-    box-shadow: var(--md-shadow-md);
-  }
-  @media (prefers-reduced-motion: reduce) {
-    .md-tile,
-    .md-tile:hover {
-      transition: none;
-      transform: none;
-    }
   }
   .md-press {
     transition: transform 0.2s var(--md-ease), filter 0.2s, background-color 0.2s;
@@ -319,6 +303,511 @@
     background: linear-gradient(90deg, var(--md-chip) 0%, var(--md-line) 50%, var(--md-chip) 100%);
     background-size: 200% 100%;
     animation: md-shimmer 1.4s ease-in-out infinite;
+  }
+
+  /* ---------------------------------------------------------------- *
+   * Ergebnisseite (components/results)
+   * ---------------------------------------------------------------- */
+
+  /* Karte, deren ganze Fläche den Titelknopf (md-card-hit) auslöst */
+  .md-card {
+    --md-card-radius: 20px;
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    background: #fff;
+    border: 1px solid var(--md-line);
+    border-radius: var(--md-card-radius);
+    overflow: hidden;
+    transition: transform 0.25s var(--md-ease), box-shadow 0.25s var(--md-ease), border-color 0.2s;
+  }
+  .md-card:hover {
+    transform: translateY(-2px);
+    border-color: var(--md-line-strong);
+    box-shadow: var(--md-shadow-md);
+  }
+  .md-card-hero {
+    --md-card-radius: 28px;
+    box-shadow: var(--md-shadow-tile);
+  }
+  .md-card-hit {
+    all: unset;
+    cursor: pointer;
+  }
+  .md-card h3 {
+    overflow-wrap: break-word;
+  }
+  .md-card-hit::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    z-index: 1;
+    border-radius: var(--md-card-radius);
+  }
+  .md-card-hit:focus-visible {
+    outline: none;
+  }
+  .md-card-hit:focus-visible::after {
+    outline: 2.5px solid var(--md-brand);
+    outline-offset: -2.5px;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .md-card,
+    .md-card:hover {
+      transform: none;
+    }
+  }
+
+  /* Hauptaktion: dunkle Pille, der gelbe Kreis dreht sich wie auf der Startseite */
+  .md-cta {
+    transition: transform 0.25s var(--md-ease), box-shadow 0.25s var(--md-ease);
+  }
+  a.md-cta:hover {
+    transform: translateY(-1px);
+    box-shadow: var(--md-shadow-md);
+  }
+  .md-cta-dot {
+    transition: transform 0.45s var(--md-ease);
+  }
+  .md-card:hover .md-cta-dot.is-turn {
+    transform: rotate(-45deg);
+  }
+  [dir='rtl'] .md-card:hover .md-cta-dot.is-turn {
+    transform: rotate(45deg);
+  }
+
+  .md-icon-btn {
+    transition: filter 0.2s, transform 0.2s var(--md-ease);
+  }
+  .md-icon-btn:hover:not(:disabled) {
+    filter: brightness(0.94);
+  }
+  .md-icon-btn:active:not(:disabled) {
+    transform: scale(0.95);
+  }
+
+  /* Knöpfe in der Kopfzeile: Bezirk, Drucken */
+  .md-pill-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    height: 44px;
+    padding: 0 18px;
+    border-radius: 99px;
+    border: 1.5px solid var(--md-line-strong);
+    background: var(--md-surface);
+    color: var(--md-ink-2);
+    font: 600 14.5px/1 var(--md-font);
+    white-space: nowrap;
+    cursor: pointer;
+    flex: none;
+    transition: border-color 0.2s, background-color 0.2s;
+  }
+  .md-pill-btn:hover {
+    border-color: var(--md-ink-4);
+  }
+  .md-pill-btn.is-active {
+    border-color: var(--md-brand);
+    background: var(--md-brand-tint);
+    color: var(--md-brand-ink);
+  }
+  .md-pill-btn:has(select:focus-visible) {
+    outline: 2.5px solid var(--md-brand);
+    outline-offset: 2px;
+  }
+
+  /* Umschalter Übersicht und Story */
+  .md-seg {
+    display: inline-flex;
+    gap: 2px;
+    padding: 4px;
+    border-radius: 99px;
+    background: var(--md-chip);
+  }
+  .md-seg button {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    height: 36px;
+    padding: 0 14px;
+    border: 0;
+    border-radius: 99px;
+    background: transparent;
+    color: var(--md-ink-3);
+    font: 600 14px/1 var(--md-font);
+    white-space: nowrap;
+    cursor: pointer;
+    transition: background-color 0.2s, color 0.2s;
+  }
+  .md-seg button:hover {
+    color: var(--md-ink);
+  }
+  .md-seg button[aria-pressed='true'] {
+    background: #fff;
+    color: var(--md-ink);
+    box-shadow: var(--md-shadow-sm);
+  }
+
+  /* Eigene Antworten */
+  .md-answer {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    flex: none;
+    max-width: 300px;
+    padding: 7px 13px;
+    border-radius: 99px;
+    border: 1px solid transparent;
+    background: var(--md-chip);
+    color: var(--md-ink-2);
+    font: 600 13.5px/1.2 var(--md-font);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .md-answer.is-frame {
+    background: transparent;
+    border: 1px dashed var(--md-line-strong);
+    color: var(--md-ink-4);
+  }
+  .md-answer.is-assumed {
+    border: 1px dashed var(--md-ink-5);
+  }
+  .md-sticky-filter .md-answer,
+  .md-sticky-filter .md-pill-btn {
+    height: 40px;
+  }
+  .md-sticky-filter .md-answer {
+    padding: 0 14px;
+    font-size: 14px;
+  }
+
+  /* Gelber Strich unter der Überschrift, wird einmal gezeichnet */
+  .md-stroke path {
+    stroke-dasharray: 1;
+    stroke-dashoffset: 1;
+    animation: md-draw 0.9s ease-in-out 0.35s forwards;
+  }
+
+  /* Aufkleber am Top-Treffer */
+  .md-sticker {
+    animation: md-sticker-in 0.7s cubic-bezier(0.34, 1.56, 0.64, 1) 0.5s both;
+  }
+
+  /* Sprungleiste über den Gruppen */
+  .md-groupnav {
+    position: sticky;
+    top: 84px;
+    z-index: 30;
+    margin-top: 44px;
+    display: flex;
+    gap: 4px;
+    padding: 6px;
+    border-radius: 99px;
+    border: 1px solid var(--md-line);
+    background: color-mix(in srgb, var(--md-surface) 86%, transparent);
+    backdrop-filter: blur(14px) saturate(1.4);
+    -webkit-backdrop-filter: blur(14px) saturate(1.4);
+    box-shadow: var(--md-shadow-sm);
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  .md-groupnav::-webkit-scrollbar {
+    display: none;
+  }
+  .md-groupnav a {
+    flex: none;
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 9px 15px;
+    border-radius: 99px;
+    color: var(--md-ink-2);
+    font: 600 14px/1.2 var(--md-font);
+    text-decoration: none;
+    white-space: nowrap;
+    transition: background-color 0.2s, color 0.2s;
+  }
+  .md-groupnav a:hover {
+    background: var(--md-chip);
+  }
+  .md-groupnav a[aria-current='true'] {
+    background: var(--md-ink);
+    color: #fff;
+  }
+  .md-groupnav .md-count {
+    font-weight: 700;
+    color: var(--md-ink-4);
+    font-variant-numeric: tabular-nums;
+  }
+  .md-groupnav a[aria-current='true'] .md-count {
+    color: var(--md-sun);
+  }
+
+  /* Mehr anzeigen */
+  .md-more {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    margin-top: 20px;
+    height: 46px;
+    padding: 0 22px;
+    border-radius: 99px;
+    border: 1.5px solid var(--md-line-strong);
+    background: var(--md-surface);
+    color: var(--md-ink);
+    font: 600 15px/1 var(--md-font);
+    cursor: pointer;
+    transition: border-color 0.2s, transform 0.2s var(--md-ease);
+  }
+  .md-more:hover {
+    border-color: var(--md-ink);
+    transform: translateY(-1px);
+  }
+  .md-more-card {
+    flex: none;
+    width: 112px;
+    min-height: 184px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    border-radius: 20px;
+    border: 1.5px dashed var(--md-line-strong);
+    background: transparent;
+    color: var(--md-ink-3);
+    font: 600 14px/1.2 var(--md-font);
+    cursor: pointer;
+  }
+
+  /* Story-Ansicht am Computer: neue Karte gleitet auf den Stapel */
+  .md-story-in {
+    animation: md-story-in 0.45s var(--md-ease) both;
+  }
+
+  /* Detailansicht: Blatt von unten auf dem Handy, Seitenblatt am Computer */
+  .md-dialog {
+    position: fixed;
+    inset: 0;
+    z-index: 60;
+  }
+  .md-dialog-backdrop {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    inset-inline-start: 0;
+    /* 100vw reicht auch über die frei gehaltene Spur der Bildlaufleiste */
+    width: 100vw;
+    background: rgba(20, 22, 43, 0.4);
+    animation: md-fade 0.25s ease both;
+  }
+  .md-dialog-panel {
+    position: absolute;
+    inset-inline: 0;
+    bottom: 0;
+    max-height: 92dvh;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    background: var(--md-surface);
+    border-radius: 26px 26px 0 0;
+    box-shadow: 0 -12px 48px rgba(20, 22, 43, 0.22);
+    outline: none;
+    animation: md-sheet-in 0.42s var(--md-ease) both;
+  }
+  .md-dialog-handle {
+    flex: none;
+    width: 40px;
+    height: 4px;
+    margin: 10px auto 0;
+    border-radius: 99px;
+    background: var(--md-line-strong);
+  }
+  .md-dialog-head {
+    position: relative;
+    z-index: 1;
+    flex: none;
+    padding: 14px 22px 16px;
+    background: var(--md-surface);
+    transition: box-shadow 0.2s;
+  }
+  .md-dialog-head.is-scrolled {
+    box-shadow: 0 1px 0 var(--md-line), 0 10px 18px -16px rgba(20, 22, 43, 0.45);
+  }
+  .md-dialog-body {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    padding: 6px 22px 30px;
+  }
+  .md-dialog-foot {
+    flex: none;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 14px;
+    padding: 12px 14px max(14px, env(safe-area-inset-bottom));
+    padding-inline-start: 22px;
+    border-top: 1px solid var(--md-line);
+    background: var(--md-surface);
+  }
+  @media (min-width: 1024px) {
+    .md-dialog-panel {
+      top: 12px;
+      bottom: 12px;
+      inset-inline-start: auto;
+      inset-inline-end: 12px;
+      width: min(640px, calc(100vw - 120px));
+      max-height: none;
+      border-radius: 26px;
+      box-shadow: var(--md-shadow-lg);
+      animation-name: md-drawer-in;
+    }
+    [dir='rtl'] .md-dialog-panel {
+      animation-name: md-drawer-in-rtl;
+    }
+    .md-dialog-handle {
+      display: none;
+    }
+    .md-dialog-head {
+      padding: 22px 32px 18px;
+    }
+    .md-dialog-body {
+      padding: 8px 32px 40px;
+    }
+    .md-dialog-foot {
+      padding: 14px 14px 14px 32px;
+      padding-inline: 32px 14px;
+    }
+  }
+
+  /* Formulare in den Unterlagen */
+  .md-form-link {
+    transition: border-color 0.2s, box-shadow 0.2s;
+  }
+  .md-form-link:hover {
+    border-color: var(--md-line-strong) !important;
+    box-shadow: var(--md-shadow-sm);
+  }
+
+  /* Nachweise zum Abhaken */
+  .md-check {
+    position: relative;
+    display: flex;
+    align-items: flex-start;
+    gap: 12px;
+    margin-inline: -10px;
+    padding: 9px 10px;
+    border-radius: 12px;
+    cursor: pointer;
+    transition: background-color 0.15s;
+  }
+  .md-check:hover {
+    background: color-mix(in srgb, var(--md-chip) 60%, transparent);
+  }
+  .md-check input {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: 0;
+    opacity: 0;
+    pointer-events: none;
+  }
+  .md-check-box {
+    flex: none;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 22px;
+    height: 22px;
+    margin-top: 1px;
+    border-radius: 7px;
+    border: 2px solid var(--md-line-strong);
+    background: #fff;
+    color: transparent;
+    transition: background-color 0.15s, border-color 0.15s, color 0.15s;
+  }
+  .md-check input:checked + .md-check-box {
+    background: var(--md-check, var(--md-brand));
+    border-color: var(--md-check, var(--md-brand));
+    color: #fff;
+  }
+  .md-check input:focus-visible + .md-check-box {
+    outline: 2.5px solid var(--md-brand);
+    outline-offset: 2px;
+  }
+  .md-check-text {
+    color: var(--md-ink-2);
+  }
+  .md-check input:checked ~ .md-check-text {
+    color: var(--md-ink-4);
+  }
+
+  /* Kontakt in der Detailansicht */
+  .md-contact {
+    display: inline-flex;
+    align-items: center;
+    gap: 10px;
+    padding: 3px 0;
+    color: var(--md-brand-ink);
+    font: 500 15.5px/1.4 var(--md-font);
+    text-decoration: none;
+  }
+  .md-contact svg {
+    flex: none;
+    color: var(--md-ink-4);
+  }
+  .md-contact:hover span {
+    text-decoration: underline;
+    text-underline-offset: 3px;
+  }
+}
+
+@keyframes md-draw {
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+@keyframes md-sticker-in {
+  from {
+    transform: scale(0) rotate(-30deg);
+  }
+  to {
+    transform: scale(1) rotate(-8deg);
+  }
+}
+
+@keyframes md-story-in {
+  from {
+    opacity: 0;
+    transform: translateY(10px) scale(0.985);
+  }
+}
+
+@keyframes md-fade {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes md-sheet-in {
+  from {
+    transform: translateY(100%);
+  }
+}
+
+@keyframes md-drawer-in {
+  from {
+    transform: translateX(calc(100% + 24px));
+  }
+}
+
+@keyframes md-drawer-in-rtl {
+  from {
+    transform: translateX(calc(-100% - 24px));
   }
 }
 
@@ -517,6 +1006,36 @@
   }
   .md-print-url {
     word-break: break-all;
+  }
+  /* Unterlagen als Checkliste mit Kästchen zum Abhaken */
+  .md-print-check {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+  }
+  .md-print-check li {
+    position: relative;
+    padding-inline-start: 13pt;
+    margin: 1pt 0;
+  }
+  .md-print-check li::before {
+    content: '';
+    position: absolute;
+    inset-inline-start: 0;
+    top: 2.5pt;
+    width: 7pt;
+    height: 7pt;
+    border: 0.75pt solid #333;
+    border-radius: 1pt;
+  }
+  .md-print-check .md-print-url {
+    color: #555;
+    font-size: 9pt;
+  }
+  .md-print-stand {
+    margin-top: 2pt;
+    font-size: 8.5pt;
+    color: #555;
   }
 
   .md-print-foot {

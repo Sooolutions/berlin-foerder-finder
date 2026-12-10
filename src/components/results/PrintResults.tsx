@@ -2,8 +2,9 @@ import type { Funding } from '@/hooks/useFundingResults';
 import type { UserAnswers } from '@/context/QuestionnaireContext';
 import { extractSelections, type ReasonGroup } from '@/utils/answerMappingUtils';
 import { NO_ANSWER_TAGS } from '@/utils/tagConstants';
-import { categoryOf, rowsOf } from './resultsTheme';
+import { categoryOf, contactRowsOf, infoRowsOf, type DetailRow } from './resultsTheme';
 import { getLang, tr } from '@/i18n/LanguageContext';
+import { formatStand, formulareOf, nachweiseOf, prettyUrl, readUnterlagen, type Unterlagen } from '@/data/unterlagen';
 
 /**
  * Druckfassung der Ergebnisseite. Auf dem Bildschirm unsichtbar, beim Drucken
@@ -15,33 +16,96 @@ import { getLang, tr } from '@/i18n/LanguageContext';
 
 const LOCALES: Record<string, string> = { de: 'de-DE', en: 'en-GB', tr: 'tr-TR', ar: 'ar', uk: 'uk-UA' };
 
-const prettyUrl = (url: string) => url.replace(/^https?:\/\/(www\.)?/, '').replace(/\/$/, '');
-
-const PrintEntry = ({ funding, n }: { funding: Funding; n: number }) => (
-  <article className="md-print-entry">
-    <div className="md-print-meta">
-      {n}. {categoryOf(funding)}
-      {funding.district && funding.district.length > 0 ? ` · ${funding.district.join(', ')}` : ''}
-    </div>
-    <h3>{funding.title}</h3>
-    <div className="md-print-org">{funding.organization}</div>
-    {funding.description && <p>{funding.description}</p>}
-    <dl>
-      {rowsOf(funding).map((row) => (
-        <div key={row.label}>
-          <dt>{row.label}</dt>
-          <dd>{row.value}</dd>
-        </div>
-      ))}
-      {funding.url && (
+/**
+ * Unterlagen als Checkliste mit Kästchen zum Abhaken. Formulare zuerst,
+ * mit lesbarer Adresse, damit man sie auch vom Papier aus findet.
+ */
+const PrintUnterlagen = ({ u }: { u: Unterlagen }) => {
+  const items = [...formulareOf(u), ...nachweiseOf(u)];
+  return (
+    <>
+      {!u.noetig && (
         <div>
-          <dt>{tr('Webseite')}</dt>
-          <dd className="md-print-url">{prettyUrl(funding.url)}</dd>
+          {tr('Keine Unterlagen nötig.')}
+          {u.hinweis && (
+            <>
+              {' '}
+              <bdi>{u.hinweis}</bdi>
+            </>
+          )}
+          {items.length > 0 ? ` ${tr('Hilfreich zum Termin')}:` : ''}
         </div>
       )}
-    </dl>
-  </article>
-);
+      {items.length > 0 && (
+        <ul className="md-print-check">
+          {items.map((x, i) => (
+            <li key={`${i}|${x.name}`}>
+              <bdi>{tr(x.name)}</bdi>
+              {x.art === 'online' ? ` (${tr('Online-Antrag')})` : x.art === 'formular' ? ` (${tr('Formular')})` : ''}
+              {x.hinweis && (
+                <>
+                  , <bdi>{x.hinweis}</bdi>
+                </>
+              )}
+              {x.url && <span className="md-print-url"> {prettyUrl(x.url)}</span>}
+            </li>
+          ))}
+        </ul>
+      )}
+      {u.noetig && u.hinweis && (
+        <div>
+          <bdi>{u.hinweis}</bdi>
+        </div>
+      )}
+      {(u.stand || u.quelle) && (
+        <div className="md-print-stand">
+          {u.stand ? tr('Stand {datum}', { datum: formatStand(u.stand, getLang()) }) : ''}
+          {u.stand && u.quelle ? ' · ' : ''}
+          {u.quelle ? `${tr('Quelle')}: ${prettyUrl(u.quelle)}` : ''}
+        </div>
+      )}
+    </>
+  );
+};
+
+const PrintEntry = ({ funding, n }: { funding: Funding; n: number }) => {
+  const unterlagen = readUnterlagen(funding.unterlagen);
+  const row = (r: DetailRow) => (
+    <div key={r.label}>
+      <dt>{r.label}</dt>
+      <dd>{r.value}</dd>
+    </div>
+  );
+  return (
+    <article className="md-print-entry">
+      <div className="md-print-meta">
+        {n}. {categoryOf(funding)}
+        {funding.district && funding.district.length > 0 ? ` · ${funding.district.join(', ')}` : ''}
+      </div>
+      <h3>{funding.title}</h3>
+      <div className="md-print-org">{funding.organization}</div>
+      {funding.description && <p>{funding.description}</p>}
+      <dl>
+        {infoRowsOf(funding).map(row)}
+        {unterlagen && (
+          <div>
+            <dt>{tr('Unterlagen')}</dt>
+            <dd>
+              <PrintUnterlagen u={unterlagen} />
+            </dd>
+          </div>
+        )}
+        {contactRowsOf(funding).map(row)}
+        {funding.url && (
+          <div>
+            <dt>{tr('Webseite')}</dt>
+            <dd className="md-print-url">{prettyUrl(funding.url)}</dd>
+          </div>
+        )}
+      </dl>
+    </article>
+  );
+};
 
 const PrintResults = ({
   ordered,

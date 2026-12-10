@@ -1,5 +1,6 @@
 import { tr } from '@/i18n/LanguageContext';
 import type { Funding } from '@/hooks/useFundingResults';
+import { formulareOf, readUnterlagen } from '@/data/unterlagen';
 
 /**
  * Zentrale Design-Tokens für Fragebogen + Ergebnisse.
@@ -60,10 +61,6 @@ export const CATEGORY_SCHEMES: Record<string, Scheme> = {
 
 const PALETTE = Object.values(CATEGORY_SCHEMES);
 
-/** Top-Treffer: weiße Fläche mit einem Hauch der Kategoriefarbe oben rechts */
-export const heroSurface = (s: Scheme): string =>
-  `radial-gradient(120% 130% at 100% 0%, ${s.chipBg} 0%, #fff 58%)`;
-
 /** Farbschema eines Angebots nach seiner ersten Kategorie, sonst stabil über die id */
 export const schemeOf = (funding: { id?: string; categories?: string[] | null }): Scheme => {
   const cat = funding.categories?.find((c) => CATEGORY_SCHEMES[c]);
@@ -71,6 +68,9 @@ export const schemeOf = (funding: { id?: string; categories?: string[] | null })
   const seed = [...(funding.id ?? '')].reduce((n, ch) => n + ch.charCodeAt(0), 0);
   return PALETTE[seed % PALETTE.length];
 };
+
+/** Ein freistehender Gedankenstrich bleibt am Zeilenende, statt eine neue Zeile zu beginnen */
+export const keepDash = (text: string): string => text.replace(/ ([–—-]) /g, '\u00a0$1 ');
 
 /** Kategorie-Label für Chips — erste Kategorie, sonst der Fördertyp. */
 export const categoryOf = (funding: Funding): string =>
@@ -85,12 +85,47 @@ export interface DetailRow {
   href?: string;
 }
 
-/** Die Detailzeilen eines Angebots — leere Felder fallen raus. */
-export const rowsOf = (funding: Funding): DetailRow[] =>
+/** Zeilen vor den Unterlagen: Förderhöhe, Frist, Antragsprozess. Leere Felder fallen raus. */
+export const infoRowsOf = (funding: Funding): DetailRow[] =>
   [
     funding.amount && { label: tr('Förderhöhe'), value: funding.amount, strong: true },
     funding.application_deadline && { label: tr('Antragsfrist'), value: funding.application_deadline },
     funding.application_process && { label: tr('Antragsprozess'), value: funding.application_process },
+  ].filter(Boolean) as DetailRow[];
+
+/**
+ * Ort eines Angebots in Kurzform. Ohne Bezirk gilt es berlinweit. Ist ein
+ * Bezirksfilter gesetzt und das Angebot dort vertreten, steht dieser Bezirk.
+ */
+export const districtLabel = (funding: Funding, filter = ''): string => {
+  const list = funding.district ?? [];
+  if (!list.length) return tr('Berlinweit');
+  if (filter && list.includes(filter)) return filter;
+  if (list.length === 1) return list[0];
+  return tr('{n} Bezirke', { n: list.length });
+};
+
+/** Ort in voller Länge für die Detailansicht */
+export const districtFull = (funding: Funding): string => {
+  const list = funding.district ?? [];
+  return list.length ? list.join(', ') : tr('Berlinweit');
+};
+
+/**
+ * Merkmale für die Kachel, die man vor dem Öffnen wissen will: Gibt es einen
+ * Online-Antrag, und braucht man überhaupt Unterlagen?
+ */
+export const quickFactsOf = (funding: Funding) => {
+  const u = readUnterlagen(funding.unterlagen);
+  return {
+    online: !!u && formulareOf(u).some((x) => x.art === 'online'),
+    ohneUnterlagen: !!u && !u.noetig,
+  };
+};
+
+/** Zeilen nach den Unterlagen: Kontakt und Telefon. */
+export const contactRowsOf = (funding: Funding): DetailRow[] =>
+  [
     funding.contact_email && {
       label: tr('Kontakt'),
       value: funding.contact_email,

@@ -1,104 +1,34 @@
-import { useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { ChevronLeft, ChevronRight, GalleryVerticalEnd, LayoutGrid, Printer } from 'lucide-react';
 import type { Funding } from '@/hooks/useFundingResults';
 import type { UserAnswers } from '@/context/QuestionnaireContext';
 import {
   arrangeResults,
   extractSelections,
+  HINT_GROUP_KEY,
   isMeaningfulTag,
   REST_GROUP_KEY,
   type ReasonGroup,
 } from '@/utils/answerMappingUtils';
-import { NO_ANSWER_TAGS } from "@/utils/tagConstants";
-import DetailSheet from './DetailSheet';
-import { ApplyButton, CategoryChip, CloseButton, DetailPanel, DetailRows } from './DetailParts';
-import { categoryOf, heroSurface, r, schemeOf } from './resultsTheme';
+import { NO_ANSWER_TAGS } from '@/utils/tagConstants';
+import DetailSheet, { type DetailState } from './DetailSheet';
+import { CategoryChip, IconButton } from './DetailParts';
+import { HeroCard, OfferTile, RailCard, RankRow } from './OfferCards';
+import { categoryOf, keepDash, schemeOf } from './resultsTheme';
 import { useCountUp } from './useCountUp';
 import PrintResults from './PrintResults';
-import { tr } from '@/i18n/LanguageContext';
+import { getLang, isRtl, tr } from '@/i18n/LanguageContext';
 
 type Mode = 'overview' | 'story';
 
 const FONT = 'var(--md-font)';
 const DFONT = 'var(--md-font-display)';
 
-/* ------------------------------------------------------------------ *
- * Umschalter: zeigt immer das Symbol der jeweils ANDEREN Ansicht
- * ------------------------------------------------------------------ */
-const ModeToggle = ({ mode, onToggle, large = false }: { mode: Mode; onToggle: () => void; large?: boolean }) => (
-  <button
-    type="button"
-    onClick={onToggle}
-    aria-label={mode === 'overview' ? tr('Zur Story-Ansicht') : tr('Zur Übersicht')}
-    title={mode === 'overview' ? tr('Story-Ansicht') : tr('Übersicht')}
-    style={{
-      width: large ? 46 : 40,
-      height: large ? 46 : 40,
-      flex: 'none',
-      borderRadius: r(-3),
-      border: '1px solid var(--md-line-strong)',
-      background: '#fff',
-      color: 'var(--md-ink-2)',
-      display: 'flex',
-      alignItems: 'center',
-      justifyContent: 'center',
-      cursor: 'pointer',
-    }}
-  >
-    {mode === 'overview' ? (
-      <svg width={large ? 21 : 19} height={large ? 21 : 19} viewBox="0 0 18 18" fill="none">
-        <rect x="4.6" y="1" width="8.8" height="16" rx="2.4" fill="currentColor" />
-        <rect x="1" y="4.2" width="2.2" height="9.6" rx="1.1" fill="currentColor" opacity=".45" />
-        <rect x="14.8" y="4.2" width="2.2" height="9.6" rx="1.1" fill="currentColor" opacity=".45" />
-      </svg>
-    ) : (
-      <svg width={large ? 21 : 19} height={large ? 21 : 19} viewBox="0 0 18 18" fill="none">
-        <rect x="1" y="1" width="6.6" height="6.6" rx="1.7" fill="currentColor" />
-        <rect x="10.4" y="1" width="6.6" height="6.6" rx="1.7" fill="currentColor" opacity=".5" />
-        <rect x="1" y="10.4" width="6.6" height="6.6" rx="1.7" fill="currentColor" opacity=".5" />
-        <rect x="10.4" y="10.4" width="6.6" height="6.6" rx="1.7" fill="currentColor" />
-      </svg>
-    )}
-  </button>
-);
+/** Abstand, den Abschnitte beim Anspringen unter Kopfleiste und Sprungleiste lassen */
+const SECTION_OFFSET = 168;
 
 /* ------------------------------------------------------------------ *
- * Drucken: öffnet den Druckdialog, gedruckt wird die Druckfassung
- * (PrintResults) mit allen Angeboten statt der interaktiven Ansicht
- * ------------------------------------------------------------------ */
-const PrintButton = ({ large = false }: { large?: boolean }) => (
-  <button
-    type="button"
-    onClick={() => window.print()}
-    aria-label={tr('Ergebnisse drucken')}
-    title={tr('Ergebnisse drucken')}
-    style={{
-      height: large ? 46 : 40,
-      minWidth: large ? 46 : 40,
-      flex: 'none',
-      padding: large ? '0 16px' : 0,
-      borderRadius: r(-3),
-      border: '1px solid var(--md-line-strong)',
-      background: '#fff',
-      color: 'var(--md-ink-2)',
-      display: 'flex',
-      alignItems: 'center',
-      justifyContent: 'center',
-      gap: 8,
-      font: `700 14px ${FONT}`,
-      cursor: 'pointer',
-    }}
-  >
-    <svg width={large ? 19 : 18} height={large ? 19 : 18} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-      <path d="M6 9V3h12v6" />
-      <path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2" />
-      <rect x="6" y="14" width="12" height="7" rx="1" />
-    </svg>
-    {large && <span style={{ font: 'inherit' }}>{tr('Drucken')}</span>}
-  </button>
-);
-
-/* ------------------------------------------------------------------ *
- * Bezirksfilter und Chips mit den eigenen Antworten
+ * Bedienelemente oben: Bezirk, Drucken, Ansicht
  * ------------------------------------------------------------------ */
 const BEZIRKE = [
   'Charlottenburg-Wilmersdorf',
@@ -126,227 +56,381 @@ const readDistrict = (): string => {
   }
 };
 
-const DistrictSelect = ({ value, onChange, large = false }: { value: string; onChange: (v: string) => void; large?: boolean }) => {
-  const active = value !== '';
-  return (
-    <label
-      style={{
-        position: 'relative',
-        display: 'inline-flex',
-        alignItems: 'center',
-        gap: 6,
-        padding: large ? '9px 14px' : '5px 10px',
-        paddingInlineEnd: large ? 34 : 28,
-        borderRadius: large ? 99 : r(-6),
-        border: `1.5px solid ${active ? 'var(--md-brand)' : 'var(--md-line-strong)'}`,
-        background: active ? 'var(--md-brand-tint)' : '#fff',
-        color: active ? 'var(--md-brand-ink)' : 'var(--md-ink-2)',
-        font: `700 ${large ? 14 : 11.5}px ${FONT}`,
-        flex: 'none',
-        whiteSpace: 'nowrap',
-        cursor: 'pointer',
-      }}
+const DistrictSelect = ({ value, onChange }: { value: string; onChange: (v: string) => void }) => (
+  <label className={`md-pill-btn${value ? ' is-active' : ''}`} style={{ position: 'relative', paddingInlineEnd: 34 }}>
+    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.3} aria-hidden="true">
+      <path d="M12 21s-7-6.2-7-11.5a7 7 0 1 1 14 0C19 14.8 12 21 12 21z" />
+      <circle cx="12" cy="9.5" r="2.5" />
+    </svg>
+    <span>{value || tr('Alle Bezirke')}</span>
+    <svg
+      width="11"
+      height="11"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={3}
+      aria-hidden="true"
+      style={{ position: 'absolute', insetInlineEnd: 14 }}
     >
-      <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.4} aria-hidden="true">
-        <path d="M12 21s-7-6.2-7-11.5a7 7 0 1 1 14 0C19 14.8 12 21 12 21z" />
-        <circle cx="12" cy="9.5" r="2.5" />
-      </svg>
-      <span style={{ font: 'inherit' }}>{value || tr('Alle Bezirke')}</span>
-      <svg
-        width="10"
-        height="10"
-        viewBox="0 0 24 24"
-        fill="none"
-        stroke="currentColor"
-        strokeWidth={3}
-        aria-hidden="true"
-        style={{ position: 'absolute', insetInlineEnd: 10 }}
-      >
-        <path d="M6 9l6 6 6-6" />
-      </svg>
-      <select
-        aria-label={tr("Nach Bezirk filtern")}
-        value={value}
-        onChange={(e) => onChange(e.target.value)}
-        style={{ position: 'absolute', inset: 0, opacity: 0, cursor: 'pointer', width: '100%' }}
-      >
-        <option value="">{tr("Alle Bezirke")}</option>
-        {BEZIRKE.map((b) => (
-          <option key={b} value={b}>
-            {b}
-          </option>
-        ))}
-      </select>
-    </label>
-  );
-};
+      <path d="M6 9l6 6 6-6" />
+    </svg>
+    <select
+      aria-label={tr('Nach Bezirk filtern')}
+      value={value}
+      onChange={(e) => onChange(e.target.value)}
+      style={{ position: 'absolute', inset: 0, opacity: 0, cursor: 'pointer', width: '100%' }}
+    >
+      <option value="">{tr('Alle Bezirke')}</option>
+      {BEZIRKE.map((b) => (
+        <option key={b} value={b}>
+          {b}
+        </option>
+      ))}
+    </select>
+  </label>
+);
 
-const FilterBar = ({
-  answers,
-  district,
-  onDistrictChange,
-  sticky = false,
-}: {
-  answers: UserAnswers;
-  district: string;
-  onDistrictChange: (v: string) => void;
-  /** Handy: klebt unter dem Header, eine Zeile zum Wischen, größere Flächen */
-  sticky?: boolean;
-}) =>
-  sticky ? (
-    <div
-      className="md-sticky-filter"
-      style={{
-        position: 'sticky',
-        top: 76,
-        zIndex: 20,
-        margin: '0 -16px 16px',
-        padding: '10px 16px',
-        background: 'color-mix(in srgb, var(--md-paper) 92%, transparent)',
-        backdropFilter: 'blur(12px)',
-        WebkitBackdropFilter: 'blur(12px)',
-        borderBottom: '1px solid var(--md-line)',
-        display: 'flex',
-        alignItems: 'center',
-        gap: 8,
-        overflowX: 'auto',
-        scrollbarWidth: 'none',
-      }}
-    >
-      <DistrictSelect value={district} onChange={onDistrictChange} large />
-      <AnswerChips answers={answers} large />
-    </div>
+/* Gedruckt wird die Druckfassung (PrintResults) mit allen Angeboten */
+const PrintButton = ({ compact = false }: { compact?: boolean }) =>
+  compact ? (
+    <IconButton label={tr('Ergebnisse drucken')} onClick={() => window.print()}>
+      <Printer size={18} strokeWidth={2.2} aria-hidden="true" />
+    </IconButton>
   ) : (
-    <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 7, marginBottom: 18 }}>
-      <DistrictSelect value={district} onChange={onDistrictChange} />
-      <AnswerChips answers={answers} />
-    </div>
+    <button type="button" className="md-pill-btn" onClick={() => window.print()} title={tr('Ergebnisse drucken')}>
+      <Printer size={17} strokeWidth={2.2} aria-hidden="true" />
+      {tr('Drucken')}
+    </button>
   );
 
-const AnswerChips = ({ answers, large = false }: { answers: UserAnswers; large?: boolean }) => {
+const ModeSwitch = ({ mode, onChange }: { mode: Mode; onChange: (m: Mode) => void }) => (
+  <div className="md-seg" role="group" aria-label={tr('Ansicht')}>
+    <button type="button" aria-pressed={mode === 'overview'} onClick={() => onChange('overview')}>
+      <LayoutGrid size={16} strokeWidth={2.2} aria-hidden="true" />
+      {tr('Übersicht')}
+    </button>
+    <button type="button" aria-pressed={mode === 'story'} onClick={() => onChange('story')}>
+      <GalleryVerticalEnd size={16} strokeWidth={2.2} aria-hidden="true" />
+      {tr('Story-Ansicht')}
+    </button>
+  </div>
+);
+
+/* ------------------------------------------------------------------ *
+ * Überschrift: ein Satz mit der Zahl, darunter der gelbe Strich der Startseite
+ * ------------------------------------------------------------------ */
+const PageTitle = ({
+  count,
+  total,
+  compact = false,
+}: {
+  count: ReturnType<typeof useCountUp>;
+  /** Endwert, damit die Zeile beim Hochzählen nicht springt */
+  total: number;
+  compact?: boolean;
+}) => (
+  <div style={{ position: 'relative', display: 'inline-block', paddingBottom: compact ? 12 : 18, maxWidth: '100%' }}>
+    <h1
+      style={{
+        margin: 0,
+        font: `800 ${compact ? 'clamp(27px, 7.6vw, 34px)' : 'clamp(38px, 3.4vw, 54px)'}/1.02 ${DFONT}`,
+        letterSpacing: '-0.035em',
+        color: 'var(--md-ink)',
+      }}
+    >
+      <span
+        style={{
+          ...count.style,
+          color: 'inherit',
+          fontWeight: 'inherit',
+          fontVariantNumeric: 'tabular-nums',
+          // Während des Zählens Platz für die Endzahl halten, danach zählt die echte Breite
+          minWidth: count.done ? undefined : `${String(total).length * 0.6}em`,
+          textAlign: 'end',
+          transformOrigin: isRtl(getLang()) ? 'right bottom' : 'left bottom',
+        }}
+      >
+        {count.value}
+      </span>{' '}
+      {tr('Angebote passen zu dir')}
+    </h1>
+    <svg
+      className="md-stroke rtl:-scale-x-100"
+      aria-hidden="true"
+      viewBox="0 0 420 24"
+      preserveAspectRatio="none"
+      style={{ position: 'absolute', bottom: 0, insetInlineStart: 0, width: '56%', maxWidth: 400, height: compact ? 12 : 17 }}
+    >
+      <path
+        d="M4 16 C 80 4, 160 6, 230 12 S 360 20, 416 8"
+        pathLength={1}
+        fill="none"
+        stroke="var(--md-sun)"
+        strokeWidth={9}
+        strokeLinecap="round"
+      />
+    </svg>
+  </div>
+);
+
+/* ------------------------------------------------------------------ *
+ * Eigene Antworten als Chips
+ * ------------------------------------------------------------------ */
+const AnswerChips = ({ answers }: { answers: UserAnswers }) => {
   // Alle Antworten des durchlaufenen Pfads, in Reihenfolge der Fragen.
   // Angaben, die nur als Rahmen dienen (Alter filtert hart, neutrale Antworten
-  // wie „Deutsch“ oder „keine Beeinträchtigung“), erscheinen heller.
-  // „Nichts davon“, „Möchte ich nicht sagen“ und „Weiß ich nicht“ sind keine Angaben
-  // Das Thema steckt im Anliegen und erscheint nicht eigens
-  const chips = extractSelections(answers).filter((c) => !(NO_ANSWER_TAGS as readonly string[]).includes(c.tag) && c.questionId !== 'thema');
+  // wie „keine Beeinträchtigung“), erscheinen heller. „Nichts davon“, „Möchte
+  // ich nicht sagen“ und „Weiß ich nicht“ sind keine Angaben. Das Thema steckt
+  // im Anliegen und erscheint nicht eigens.
+  const chips = extractSelections(answers).filter(
+    (c) => !(NO_ANSWER_TAGS as readonly string[]).includes(c.tag) && c.questionId !== 'thema',
+  );
   const seen = new Set<string>();
   const unique = chips.filter((c) => (seen.has(c.option) ? false : (seen.add(c.option), true)));
-  // Auf dem Handy zuerst nur wenige Angaben, damit die Treffer sichtbar bleiben
-  const [expanded, setExpanded] = useState(false);
-  const isNarrow = typeof window !== 'undefined' && window.matchMedia?.('(max-width: 1023px)').matches;
-  const LIMIT = 3;
   if (!unique.length) return null;
-  // In der wischbaren Leiste stehen alle Antworten, sonst auf dem Handy zuerst wenige
-  const shown = isNarrow && !expanded && !large ? unique.slice(0, LIMIT) : unique;
-  const hiddenCount = unique.length - shown.length;
 
   return (
     <>
-      {shown.map((c) => {
+      {unique.map((c) => {
         // Das Anliegen zählt nicht als Tag für die Punkte, ist aber die wichtigste Antwort
         const meaningful = isMeaningfulTag(c.tag) || c.questionId === 'anliegen';
         return (
           <span
             key={`${c.questionId}:${c.option}`}
             title={c.assumed ? `${c.option}: ${tr('angenommen aus deinem Anliegen')}` : `${c.question} ${c.option}`}
-            style={{
-              font: `600 ${large ? 14 : 11.5}px ${FONT}`,
-              padding: large ? '9px 14px' : '5px 10px',
-              borderRadius: large ? 99 : r(-6),
-              flex: 'none',
-              background: meaningful ? 'var(--md-chip)' : 'var(--md-paper)',
-              color: meaningful ? 'var(--md-ink-3)' : 'var(--md-ink-5)',
-              border: `1px ${meaningful && !c.assumed ? 'solid' : 'dashed'} var(--md-line-strong)`,
-              maxWidth: 260,
-              whiteSpace: 'nowrap',
-              overflow: 'hidden',
-              textOverflow: 'ellipsis',
-            }}
+            className={`md-answer${meaningful ? '' : ' is-frame'}${c.assumed ? ' is-assumed' : ''}`}
           >
             {c.option}
-            {c.assumed ? ` · ${tr('angenommen')}` : ''}
+            {c.assumed && <span style={{ fontWeight: 500, color: 'var(--md-ink-4)' }}>({tr('angenommen')})</span>}
           </span>
         );
       })}
-      {hiddenCount > 0 && (
-        <button
-          type="button"
-          onClick={() => setExpanded(true)}
-          style={{
-            font: `700 11.5px ${FONT}`,
-            padding: '5px 10px',
-            borderRadius: r(-6),
-            background: 'var(--md-brand-tint)',
-            color: 'var(--md-brand-ink)',
-            border: 0,
-            cursor: 'pointer',
-          }}
-        >
-          +{hiddenCount} {tr('weitere')}
-        </button>
-      )}
     </>
   );
 };
 
+/* Handy: Bezirk und Antworten in einer Leiste zum Wischen, klebt unter dem Header */
+const StickyFilterBar = ({
+  answers,
+  district,
+  onDistrictChange,
+}: {
+  answers: UserAnswers;
+  district: string;
+  onDistrictChange: (v: string) => void;
+}) => (
+  <div
+    className="md-sticky-filter"
+    style={{
+      position: 'sticky',
+      top: 76,
+      zIndex: 20,
+      margin: '0 -16px',
+      padding: '10px 16px',
+      background: 'color-mix(in srgb, var(--md-paper) 92%, transparent)',
+      backdropFilter: 'blur(12px)',
+      WebkitBackdropFilter: 'blur(12px)',
+      borderBottom: '1px solid var(--md-line)',
+      display: 'flex',
+      alignItems: 'center',
+      gap: 8,
+      overflowX: 'auto',
+      scrollbarWidth: 'none',
+    }}
+  >
+    <DistrictSelect value={district} onChange={onDistrictChange} />
+    <AnswerChips answers={answers} />
+  </div>
+);
+
 /* ------------------------------------------------------------------ *
- * Story-Karte (mobil) — gesättigte Farbe, ein Angebot pro Screen
+ * Gruppen „Weil du … angeklickt hast“
+ * ------------------------------------------------------------------ */
+const VISIBLE_PER_ROW = 6;
+
+const reasonTitle = (group: ReasonGroup<Funding>) =>
+  group.title
+    ? tr(group.title)
+    : group.key === REST_GROUP_KEY
+      ? tr('Weitere Angebote für deine Altersgruppe')
+      : group.assumed
+        ? tr('Weil wir „{option}“ annehmen', { option: group.option })
+        : tr('Weil du „{option}“ angeklickt hast', { option: group.option });
+
+/** Kurzname einer Gruppe für die Sprungleiste */
+const navLabel = (group: ReasonGroup<Funding>) =>
+  group.key === HINT_GROUP_KEY
+    ? tr('Steht dir vielleicht zu')
+    : group.key === REST_GROUP_KEY
+      ? tr('Weitere Angebote')
+      : group.title
+        ? tr(group.title)
+        : group.option;
+
+const countLabel = (n: number) => `${n} ${n === 1 ? tr('passendes Angebot') : tr('passende Angebote')}`;
+
+const ReasonHeading = ({ group, id, compact = false }: { group: ReasonGroup<Funding>; id?: string; compact?: boolean }) => (
+  <div
+    style={{
+      display: 'flex',
+      alignItems: 'flex-end',
+      justifyContent: 'space-between',
+      gap: 24,
+      marginBottom: compact ? 12 : 20,
+    }}
+  >
+    <div style={{ minWidth: 0 }}>
+      <h2
+        id={id}
+        style={{
+          margin: 0,
+          font: `800 ${compact ? 19 : 27}px/1.16 ${DFONT}`,
+          letterSpacing: compact ? '-0.02em' : '-0.028em',
+          color: 'var(--md-ink)',
+        }}
+      >
+        {reasonTitle(group)}
+      </h2>
+      {group.note && (
+        <p style={{ margin: '7px 0 0', maxWidth: 660, font: `400 ${compact ? 14 : 15.5}px/1.5 ${FONT}`, color: 'var(--md-ink-3)' }}>
+          {tr(group.note)}
+        </p>
+      )}
+      {compact && (
+        <div style={{ marginTop: 4, font: `500 12.5px ${FONT}`, color: 'var(--md-ink-4)' }}>{countLabel(group.fundings.length)}</div>
+      )}
+    </div>
+    {!compact && (
+      <div style={{ flex: 'none', paddingBottom: 4, font: `600 14px ${FONT}`, color: 'var(--md-ink-4)' }}>
+        {countLabel(group.fundings.length)}
+      </div>
+    )}
+  </div>
+);
+
+/* ------------------------------------------------------------------ *
+ * Sprungleiste (Computer): klebt beim Scrollen oben, zeigt den Abschnitt,
+ * in dem man gerade ist, und führt per Klick zu jedem anderen
+ * ------------------------------------------------------------------ */
+interface NavItem {
+  id: string;
+  label: string;
+  count: number;
+}
+
+const GroupNav = ({ items }: { items: NavItem[] }) => {
+  const [active, setActive] = useState(items[0]?.id ?? '');
+  const navRef = useRef<HTMLElement>(null);
+  const ids = items.map((item) => item.id).join('|');
+
+  useEffect(() => {
+    let raf = 0;
+    const list = ids.split('|');
+    const update = () => {
+      raf = 0;
+      // Aktiv ist der letzte Abschnitt, dessen Anfang das obere Drittel erreicht hat
+      const line = Math.max(SECTION_OFFSET + 24, window.innerHeight * 0.4);
+      let current = list[0] ?? '';
+      for (const id of list) {
+        const el = document.getElementById(id);
+        if (el && el.getBoundingClientRect().top <= line) current = id;
+      }
+      setActive(current);
+    };
+    const onScroll = () => {
+      if (!raf) raf = requestAnimationFrame(update);
+    };
+    update();
+    window.addEventListener('scroll', onScroll, { passive: true });
+    window.addEventListener('resize', onScroll);
+    return () => {
+      window.removeEventListener('scroll', onScroll);
+      window.removeEventListener('resize', onScroll);
+      cancelAnimationFrame(raf);
+    };
+  }, [ids]);
+
+  // Den aktiven Eintrag in der Leiste sichtbar halten, falls sie überläuft
+  useEffect(() => {
+    const nav = navRef.current;
+    const pill = nav?.querySelector<HTMLElement>('[aria-current="true"]');
+    if (!nav || !pill || nav.scrollWidth <= nav.clientWidth) return;
+    const nr = nav.getBoundingClientRect();
+    const pr = pill.getBoundingClientRect();
+    if (pr.left < nr.left + 12 || pr.right > nr.right - 12) {
+      nav.scrollBy({ left: pr.left + pr.width / 2 - (nr.left + nr.width / 2), behavior: 'smooth' });
+    }
+  }, [active]);
+
+  const jump = (e: React.MouseEvent, id: string) => {
+    e.preventDefault();
+    const el = document.getElementById(id);
+    if (!el) return;
+    const reduce = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    el.scrollIntoView({ behavior: reduce ? 'auto' : 'smooth', block: 'start' });
+  };
+
+  return (
+    <nav ref={navRef} className="md-groupnav" aria-label={tr('Abschnitte der Ergebnisse')}>
+      {items.map((item) => (
+        <a key={item.id} href={`#${item.id}`} aria-current={item.id === active ? 'true' : undefined} onClick={(e) => jump(e, item.id)}>
+          <span>{item.label}</span>
+          <span className="md-count">{item.count}</span>
+        </a>
+      ))}
+    </nav>
+  );
+};
+
+/* ------------------------------------------------------------------ *
+ * Story-Karte (Handy): gesättigte Farbe, ein Angebot pro Bildschirm
  * ------------------------------------------------------------------ */
 const StoryCard = ({ funding, onOpen }: { funding: Funding; onOpen: () => void }) => {
   const scheme = schemeOf(funding);
-  const circle: React.CSSProperties = {
-    width: 42,
-    height: 42,
-    borderRadius: '50%',
-    background: 'rgba(255,255,255,.22)',
-    display: 'flex',
-    alignItems: 'center',
-    justifyContent: 'center',
-    fontSize: 19,
-    color: '#fff',
-    cursor: 'pointer',
-  };
-
   return (
     <div
       className="snap-start"
       style={{
         minHeight: '100%',
         boxSizing: 'border-box',
-        padding: '32px 26px 30px',
+        padding: '30px 24px 26px',
         display: 'flex',
         flexDirection: 'column',
         justifyContent: 'space-between',
+        gap: 24,
         background: `linear-gradient(160deg, ${scheme.g1}, ${scheme.g2})`,
         color: '#fff',
       }}
     >
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
-        <CategoryChip funding={funding} label={categoryOf(funding)} onDark />
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-          <div style={circle}>♡</div>
-          <div style={circle}>↗</div>
-        </div>
-      </div>
-
+      <CategoryChip funding={funding} label={categoryOf(funding)} onDark />
       <div>
-        <div style={{ font: `var(--md-display-weight) 30px/1.1 ${DFONT}`, marginBottom: 10 }}>{funding.title}</div>
-        <div style={{ font: `600 14px ${FONT}`, opacity: 0.75, marginBottom: 12 }}>
-          {funding.organization}
-        </div>
-        <div style={{ font: `400 15px/1.55 ${FONT}`, opacity: 0.9, marginBottom: 18 }}>
+        <h3
+          style={{
+            margin: '0 0 10px',
+            font: `800 clamp(24px, 7.4vw, 30px)/1.08 ${DFONT}`,
+            letterSpacing: '-0.03em',
+            color: '#fff',
+            overflowWrap: 'break-word',
+            hyphens: 'auto',
+          }}
+        >
+          {keepDash(funding.title)}
+        </h3>
+        <div style={{ font: `600 14px/1.4 ${FONT}`, opacity: 0.8, marginBottom: 12 }}>{funding.organization}</div>
+        <p className="line-clamp-6" style={{ margin: '0 0 18px', font: `400 15px/1.55 ${FONT}`, opacity: 0.92 }}>
           {funding.description}
-        </div>
+        </p>
         {funding.amount && (
           <div
             style={{
               display: 'inline-block',
-              font: `700 14px ${FONT}`,
-              color: scheme.g2,
+              maxWidth: '100%',
+              font: `700 14px/1.35 ${FONT}`,
+              color: scheme.ink,
               background: '#fff',
               padding: '9px 15px',
-              borderRadius: r(-5),
+              borderRadius: 99,
               marginBottom: 16,
             }}
           >
@@ -356,389 +440,107 @@ const StoryCard = ({ funding, onOpen }: { funding: Funding; onOpen: () => void }
         <button
           type="button"
           onClick={onOpen}
+          aria-haspopup="dialog"
           style={{
             width: '100%',
             border: 0,
             textAlign: 'center',
             font: `700 16px ${FONT}`,
-            color: scheme.g2,
+            color: 'var(--md-ink)',
             background: '#fff',
-            padding: 14,
-            borderRadius: r(-2),
+            padding: 15,
+            borderRadius: 99,
             cursor: 'pointer',
           }}
         >
           {tr('Details ansehen')}
         </button>
-        <div style={{ textAlign: 'center', font: `600 12px ${FONT}`, opacity: 0.6, marginTop: 12 }}>
-          ↑ weiter wischen
-        </div>
+        <div style={{ textAlign: 'center', font: `600 12.5px ${FONT}`, opacity: 0.7, marginTop: 12 }}>{tr('Weiter wischen')}</div>
       </div>
     </div>
   );
 };
 
 /* ------------------------------------------------------------------ *
- * Aufklappbare Kachel (Desktop) — Klick auf die Kachel genügt
+ * Story-Ansicht (Computer): ein Angebot vorne, die nächsten liegen als
+ * Stapel dahinter, wie auf der Startseite
  * ------------------------------------------------------------------ */
-const ExpandableCard = ({
-  funding,
-  isOpen,
-  onToggle,
-  onClose,
+const DesktopStory = ({
+  fundings,
+  district,
+  paused,
+  onOpen,
 }: {
-  funding: Funding;
-  isOpen: boolean;
-  onToggle: () => void;
-  onClose: (e: React.MouseEvent) => void;
+  fundings: Funding[];
+  district: string;
+  paused: boolean;
+  onOpen: (index: number) => void;
 }) => {
-  const scheme = schemeOf(funding);
+  const [rawIndex, setIndex] = useState(0);
+  const n = fundings.length;
+  const index = Math.min(rawIndex, n - 1);
+  const step = useCallback((delta: number) => setIndex((prev) => (Math.min(prev, n - 1) + delta + n) % n), [n]);
+  useEffect(() => setIndex(0), [fundings]);
 
-  // Weiße Kachel, die Kategoriefarbe steckt im Streifen oben und im Chip
-  const base: React.CSSProperties = {
-    borderTop: `4px solid ${scheme.accent}`,
-    borderRadius: r(2),
-    cursor: 'pointer',
-  };
-
-  if (!isOpen) {
-    return (
-      <div
-        onClick={onToggle}
-        className="md-tile"
-        style={{ ...base, padding: 20, minHeight: 186, display: 'flex', flexDirection: 'column' }}
-      >
-        <div style={{ display: 'flex', flexDirection: 'column', flex: 1 }}>
-          <CategoryChip funding={funding} label={categoryOf(funding)} />
-          <div style={{ font: `var(--md-display-weight) 20px/1.18 ${DFONT}`, color: 'var(--md-ink)', margin: '13px 0 7px' }}>
-            {funding.title}
-          </div>
-          <div style={{ font: `400 13.5px/1.55 ${FONT}`, color: 'var(--md-ink-3)', flex: 1 }}>
-            {funding.organization}
-          </div>
-          {funding.amount && (
-            <div style={{ font: `700 14px ${FONT}`, color: scheme.accent, marginTop: 12 }}>
-              {funding.amount}
-            </div>
-          )}
-        </div>
-      </div>
-    );
-  }
-
-  return (
-    <div
-      onClick={onToggle}
-      style={{
-        ...base,
-        background: '#fff',
-        borderLeft: '1px solid rgba(20, 22, 43, 0.07)',
-        borderRight: '1px solid rgba(20, 22, 43, 0.07)',
-        borderBottom: '1px solid rgba(20, 22, 43, 0.07)',
-        gridColumn: '1 / -1',
-        padding: 28,
-        boxShadow: 'var(--md-shadow-md)',
-      }}
-    >
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 18 }}>
-        <div>
-          <CategoryChip funding={funding} label={categoryOf(funding)} />
-          <div style={{ font: `var(--md-display-weight) 30px/1.12 ${DFONT}`, color: 'var(--md-ink)', margin: '14px 0 7px' }}>
-            {funding.title}
-          </div>
-          <div style={{ font: `600 14px ${FONT}`, color: scheme.accent }}>{funding.organization}</div>
-        </div>
-        <CloseButton onClick={onClose} />
-      </div>
-
-      <div style={{ marginTop: 20 }}>
-        <DetailPanel tone="paper">
-          <div
-            style={{
-              display: 'grid',
-              gridTemplateColumns: 'minmax(0, 1.1fr) minmax(0, 1fr)',
-              gap: 38,
-              alignItems: 'start',
-            }}
-          >
-            <div style={{ font: `400 16px/1.7 ${FONT}`, color: 'var(--md-ink-2)' }}>{funding.description}</div>
-            <DetailRows funding={funding} />
-          </div>
-          <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 22 }}>
-            <ApplyButton funding={funding} />
-          </div>
-        </DetailPanel>
-      </div>
-    </div>
-  );
-};
-
-/* ------------------------------------------------------------------ *
- * Desktop-Story: eine Karte, wächst beim Klick in die Breite
- * ------------------------------------------------------------------ */
-const DesktopStory = ({ fundings }: { fundings: Funding[] }) => {
-  const [index, setIndex] = useState(0);
-  const [open, setOpen] = useState(false);
+  useEffect(() => {
+    if (paused || n < 2) return;
+    const onKey = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (target?.closest('input, textarea, select')) return;
+      if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return;
+      const forward = (e.key === 'ArrowRight') !== isRtl(getLang());
+      step(forward ? 1 : -1);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [paused, n, step]);
 
   const funding = fundings[index];
-  const scheme = schemeOf(funding);
-
-  const step = (delta: number) => {
-    setOpen(false);
-    setIndex((prev) => (prev + delta + fundings.length) % fundings.length);
-  };
-
-  const arrow: React.CSSProperties = {
-    width: 52,
-    height: 52,
-    flex: 'none',
-    borderRadius: '50%',
-    background: '#fff',
-    border: '1px solid var(--md-line-strong)',
-    fontSize: 24,
-    color: 'var(--md-ink)',
-    display: 'flex',
-    alignItems: 'center',
-    justifyContent: 'center',
-    cursor: 'pointer',
-  };
-  const circle: React.CSSProperties = {
-    width: 42,
-    height: 42,
-    borderRadius: '50%',
-    background: 'rgba(255,255,255,.22)',
-    display: 'flex',
-    alignItems: 'center',
-    justifyContent: 'center',
-    fontSize: 19,
-    color: '#fff',
-    cursor: 'pointer',
-  };
+  const flip = isRtl(getLang()) ? -1 : 1;
+  const behind = [fundings[(index + 2) % n], fundings[(index + 1) % n]];
+  const poses = [
+    `translate(${-30 * flip}px, -26px) rotate(${-5 * flip}deg)`,
+    `translate(${34 * flip}px, -14px) rotate(${4 * flip}deg)`,
+  ];
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 18 }}>
-      <div style={{ font: `600 13px ${FONT}`, color: 'var(--md-ink-4)' }}>
-        {tr('Fokus-Modus — ein Angebot nach dem anderen')}
-      </div>
-
-      <div style={{ display: 'flex', alignItems: 'center', gap: 20, maxWidth: '100%' }}>
-        <button type="button" onClick={() => step(-1)} style={{ ...arrow, border: '1px solid var(--md-line-strong)' }}>
-          <span className="inline-block rtl:-scale-x-100">‹</span>
-        </button>
-
-        <div
-          onClick={() => setOpen((prev) => !prev)}
-          style={{
-            width: open ? 820 : 520,
-            maxWidth: '100%',
-            minHeight: 376,
-            boxSizing: 'border-box',
-            borderRadius: r(4),
-            padding: 32,
-            display: 'flex',
-            flexDirection: 'column',
-            justifyContent: 'space-between',
-            background: `linear-gradient(160deg, ${scheme.g1}, ${scheme.g2})`,
-            color: '#fff',
-            cursor: 'pointer',
-            transition: 'width .4s cubic-bezier(.4,.85,.2,1)',
-          }}
-        >
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
-            <CategoryChip funding={funding} label={categoryOf(funding)} onDark />
-            <div style={{ display: 'flex', gap: 10 }}>
-              {open ? (
-                <CloseButton
-                  onDark
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    setOpen(false);
-                  }}
-                />
-              ) : (
-                <>
-                  <div style={circle}>♡</div>
-                  <div style={circle}>↗</div>
-                </>
-              )}
-            </div>
-          </div>
-
-          <div>
-            <div style={{ font: `var(--md-display-weight) 35px/1.08 ${DFONT}`, marginBottom: 12 }}>{funding.title}</div>
-            <div style={{ font: `600 16px ${FONT}`, opacity: 0.75, marginBottom: 14 }}>
-              {funding.organization}
-            </div>
-
-            {open ? (
-              <DetailPanel>
-                <div
-                  style={{
-                    display: 'grid',
-                    gridTemplateColumns: 'minmax(0, 1.1fr) minmax(0, 1fr)',
-                    gap: 34,
-                    alignItems: 'start',
-                  }}
-                >
-                  <div style={{ font: `400 15.5px/1.7 ${FONT}`, color: 'var(--md-ink-2)' }}>
-                    {funding.description}
-                  </div>
-                  <DetailRows funding={funding} />
-                </div>
-                <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 20 }}>
-                  <ApplyButton funding={funding} />
-                </div>
-              </DetailPanel>
-            ) : (
-              <div>
-                <div
-                  style={{
-                    font: `400 17px/1.6 ${FONT}`,
-                    opacity: 0.9,
-                    marginBottom: 22,
-                    maxWidth: 460,
-                  }}
-                >
-                  {funding.description}
-                </div>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-                  {funding.amount && (
-                    <span
-                      style={{
-                        font: `700 15px ${FONT}`,
-                        color: scheme.g2,
-                        background: '#fff',
-                        padding: '11px 18px',
-                        borderRadius: r(-5),
-                      }}
-                    >
-                      {funding.amount}
-                    </span>
-                  )}
-                  <span
-                    style={{
-                      font: `700 15px ${FONT}`,
-                      color: scheme.g2,
-                      background: '#fff',
-                      padding: '11px 18px',
-                      borderRadius: r(-5),
-                    }}
-                  >
-                    {tr('Details ansehen')} <span className="inline-block rtl:-scale-x-100">→</span>
-                  </span>
-                </div>
-              </div>
-            )}
+    <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 26, padding: '54px 0 8px' }}>
+      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 40, width: '100%' }}>
+        <IconButton label={tr('Vorheriges Angebot')} onClick={() => step(-1)} size={54}>
+          <ChevronLeft size={24} strokeWidth={2.4} aria-hidden="true" className="rtl:-scale-x-100" />
+        </IconButton>
+        <div style={{ position: 'relative', width: 'min(640px, 100%)' }}>
+          {behind.map((f, i) =>
+            n > 2 - i ? (
+              <div
+                key={`${f.id}-${i}`}
+                aria-hidden="true"
+                style={{
+                  position: 'absolute',
+                  inset: 0,
+                  borderRadius: 28,
+                  background: schemeOf(f).cardBg,
+                  border: `1px solid ${schemeOf(f).cardBorder}`,
+                  transform: poses[i],
+                  boxShadow: 'var(--md-shadow-sm)',
+                }}
+              />
+            ) : null,
+          )}
+          <div key={funding.id} className="md-story-in" style={{ position: 'relative', minHeight: 460 }}>
+            <HeroCard funding={funding} district={district} onOpen={() => onOpen(index)} sticker={false} surface />
           </div>
         </div>
-
-        <button type="button" onClick={() => step(1)} style={arrow}>
-          <span className="inline-block rtl:-scale-x-100">›</span>
-        </button>
+        <IconButton label={tr('Nächstes Angebot')} onClick={() => step(1)} size={54}>
+          <ChevronRight size={24} strokeWidth={2.4} aria-hidden="true" className="rtl:-scale-x-100" />
+        </IconButton>
       </div>
-
-      <div style={{ font: `700 14px ${FONT}`, color: 'var(--md-ink-4)' }}>
-        {index + 1} / {fundings.length}
+      <div aria-live="polite" style={{ font: `600 14px ${FONT}`, color: 'var(--md-ink-3)' }}>
+        {tr('{i} von {n}', { i: index + 1, n })}
       </div>
     </div>
   );
 };
-
-/* ------------------------------------------------------------------ *
- * Zeilen "Weil du … angeklickt hast"
- * ------------------------------------------------------------------ */
-const VISIBLE_PER_ROW = 6;
-const REST_KEY = REST_GROUP_KEY;
-
-const reasonTitle = (group: ReasonGroup<Funding>) =>
-  group.title
-    ? tr(group.title)
-    : group.key === REST_KEY ? tr('Weitere Angebote für deine Altersgruppe')
-    : group.assumed ? tr('Weil wir „{option}“ annehmen', { option: group.option })
-    : tr('Weil du „{option}“ angeklickt hast', { option: group.option });
-
-const ReasonHeading = ({ group, large = false }: { group: ReasonGroup<Funding>; large?: boolean }) => (
-  <div style={{ padding: large ? '0 0 14px' : '26px 0 8px' }}>
-    <div style={{ font: `var(--md-display-weight) ${large ? 20 : 18}px/1.25 ${DFONT}`, color: 'var(--md-ink)' }}>{reasonTitle(group)}</div>
-    {group.note && (
-      <div style={{ font: `500 ${large ? 14 : 13}px/1.4 ${FONT}`, color: 'var(--md-ink-3)', marginTop: 4, maxWidth: 560 }}>{tr(group.note)}</div>
-    )}
-    <div style={{ font: `500 ${large ? 13 : 12}px ${FONT}`, color: 'var(--md-ink-4)', marginTop: 3 }}>
-      {group.fundings.length} {group.fundings.length === 1 ? tr('passendes Angebot') : tr('passende Angebote')}
-    </div>
-  </div>
-);
-
-const RailCard = ({ funding, onOpen }: { funding: Funding; onOpen: () => void }) => {
-  const scheme = schemeOf(funding);
-  return (
-    <div
-      onClick={onOpen}
-      className="snap-start md-tile"
-      style={{
-        flex: 'none',
-        width: 178,
-        height: 152,
-        borderTop: `4px solid ${scheme.accent}`,
-        borderRadius: r(),
-        padding: 16,
-        display: 'flex',
-        flexDirection: 'column',
-        cursor: 'pointer',
-      }}
-    >
-      <CategoryChip funding={funding} label={categoryOf(funding)} />
-      <div
-        style={{
-          font: `var(--md-display-weight) 17px/1.2 ${DFONT}`,
-          color: 'var(--md-ink)',
-          marginTop: 'auto',
-          display: '-webkit-box',
-          WebkitLineClamp: 3,
-          WebkitBoxOrient: 'vertical',
-          overflow: 'hidden',
-        }}
-      >
-        {funding.title}
-      </div>
-      <div
-        style={{
-          font: `500 12px ${FONT}`,
-          color: 'var(--md-ink-4)',
-          marginTop: 5,
-          whiteSpace: 'nowrap',
-          overflow: 'hidden',
-          textOverflow: 'ellipsis',
-        }}
-      >
-        {funding.organization}
-      </div>
-    </div>
-  );
-};
-
-const MoreCard = ({ hidden, onClick }: { hidden: number; onClick: () => void }) => (
-  <button
-    type="button"
-    onClick={onClick}
-    className="snap-start"
-    style={{
-      flex: 'none',
-      width: 120,
-      height: 152,
-      borderRadius: r(),
-      border: '1px dashed var(--md-line-strong)',
-      background: 'var(--md-paper)',
-      color: 'var(--md-ink-2)',
-      font: `700 14px/1.3 ${FONT}`,
-      cursor: 'pointer',
-    }}
-  >
-    +{hidden}
-    <br />
-    {tr('weitere')}
-  </button>
-);
 
 /* ------------------------------------------------------------------ *
  * Hauptkomponente
@@ -764,212 +566,134 @@ const ResultsScreen = ({ fundings: allFundings, answers }: { fundings: Funding[]
     [allFundings, district],
   );
 
-  // Handy und Laptop haben getrennte Modi: mobil startet die Story-Ansicht
-  // genauso ruhig in der Übersicht, kann aber unabhängig umgeschaltet werden.
+  // Handy und Computer haben getrennte Ansichten, beide starten in der Übersicht
   const [mobileMode, setMobileMode] = useState<Mode>('overview');
   const [desktopMode, setDesktopMode] = useState<Mode>('overview');
 
-  const [sheetFunding, setSheetFunding] = useState<Funding | null>(null);
-  const [openId, setOpenId] = useState<string | null>(null);
+  // Eine Detailansicht für alles: Blatt auf dem Handy, Seitenblatt am Computer
+  const [detail, setDetail] = useState<DetailState | null>(null);
+  const openDetail = (list: Funding[], funding: Funding) =>
+    setDetail({ list, index: Math.max(0, list.findIndex((f) => f.id === funding.id)) });
+  const closeDetail = useCallback(() => setDetail(null), []);
+  const setDetailIndex = useCallback((index: number) => setDetail((d) => (d ? { ...d, index } : d)), []);
 
   const [expanded, setExpanded] = useState<Set<string>>(() => new Set());
   const expand = (key: string) => setExpanded((prev) => new Set(prev).add(key));
 
-  // Top-Treffer oben, darunter je angeklickter Antwort eine eigene Zeile.
-  // Jedes Angebot erscheint genau einmal. Angebote ohne Bezug zu einer
-  // Antwort (Auffüllung bei sehr wenigen Treffern) landen in einer Restzeile.
-  // Harte Kriterien und Passung prüft bereits rankFundings. Die Liste ist
-  // nach Relevanz sortiert. Oben stehen vier unterschiedliche Angebote,
-  // nahezu gleiche aus anderen Bezirken rücken in die Zeilen darunter. Die
-  // Anordnung teilt sich die Seite mit der Zwischenrückmeldung im Fragebogen.
-  const { groups, ordered } = useMemo(() => arrangeResults(fundings, answers), [fundings, answers]);
+  // Top-Treffer oben, darunter je angeklickter Antwort eine eigene Gruppe.
+  // Jedes Angebot erscheint genau einmal. Die Anordnung teilt sich die Seite
+  // mit der Zwischenrückmeldung im Fragebogen.
+  const { top, groups, ordered } = useMemo(() => arrangeResults(fundings, answers), [fundings, answers]);
+  const lead = top.length ? top : ordered.slice(0, 1);
+  const [hero, ...ranked] = lead;
+
+  const navItems: NavItem[] = [
+    { id: 'grp-top', label: tr('Top-Treffer'), count: lead.length },
+    ...groups.map((g, i) => ({ id: `grp-${i}`, label: navLabel(g), count: g.fundings.length })),
+  ];
 
   // Gezählt wird, was tatsächlich angezeigt wird
   const count = useCountUp(ordered.length);
 
   if (!ordered.length) {
     return (
-      <div style={{ padding: '20px 0' }}>
-        <FilterBar answers={answers} district={district} onDistrictChange={setDistrict} />
-        <div style={{ textAlign: 'center', padding: '50px 20px', font: `500 16px ${FONT}`, color: 'var(--md-ink-3)' }}>
-          {tr('Für deine Angaben haben wir noch keine passenden Angebote gefunden.')}
+      <div style={{ padding: '12px 0 40px' }}>
+        <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8 }}>
+          <DistrictSelect value={district} onChange={setDistrict} />
+          <AnswerChips answers={answers} />
         </div>
+        <p
+          style={{
+            margin: '56px auto 0',
+            maxWidth: 520,
+            textAlign: 'center',
+            font: `800 24px/1.25 ${DFONT}`,
+            letterSpacing: '-0.02em',
+            color: 'var(--md-ink)',
+          }}
+        >
+          {tr('Für deine Angaben haben wir noch keine passenden Angebote gefunden.')}
+        </p>
       </div>
     );
   }
-
-  const [hero, ...rest] = ordered;
-  const ranked = rest.slice(0, 3);
-  const heroScheme = schemeOf(hero);
-
-  const toggleCard = (id: string) => setOpenId((prev) => (prev === id ? null : id));
 
   return (
     <>
       {/* ============================= HANDY ============================= */}
       <div className="lg:hidden print:hidden">
-        <div
-          style={{
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            gap: 12,
-            padding: '4px 0 14px',
-            borderBottom: '1px solid var(--md-chip)',
-            marginBottom: 16,
-          }}
-        >
-          <div>
-            <div style={{ font: `var(--md-display-weight) 23px ${DFONT}`, color: 'var(--md-ink)' }}>{tr('Deine Ergebnisse')}</div>
-            <div
-              style={{
-                display: 'flex',
-                alignItems: 'baseline',
-                gap: 7,
-                font: `500 13px ${FONT}`,
-                color: 'var(--md-ink-4)',
-                marginTop: 4,
-              }}
-            >
-              <span style={{ ...count.style, fontSize: 39, lineHeight: 1, transformOrigin: 'left bottom' }}>
-                {count.value}
-              </span>
-              <span style={{ font: 'inherit' }}>
-                {district ? tr('Angebote passen zu dir in {district}', { district }) : tr('Angebote passen zu dir')}
-              </span>
-            </div>
+        <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 12, paddingTop: 4 }}>
+          <div style={{ minWidth: 0 }}>
+            <PageTitle count={count} total={ordered.length} compact />
+            {district && (
+              <p style={{ margin: '8px 0 0', font: `500 14px ${FONT}`, color: 'var(--md-ink-3)' }}>
+                {tr('berlinweit und in {district}', { district })}
+              </p>
+            )}
           </div>
           <div style={{ display: 'flex', gap: 8, flex: 'none' }}>
-            <PrintButton />
-            <ModeToggle mode={mobileMode} onToggle={() => setMobileMode(mobileMode === 'overview' ? 'story' : 'overview')} />
+            <PrintButton compact />
+            <IconButton
+              label={mobileMode === 'overview' ? tr('Zur Story-Ansicht') : tr('Zur Übersicht')}
+              onClick={() => setMobileMode(mobileMode === 'overview' ? 'story' : 'overview')}
+            >
+              {mobileMode === 'overview' ? (
+                <GalleryVerticalEnd size={18} strokeWidth={2.2} aria-hidden="true" />
+              ) : (
+                <LayoutGrid size={18} strokeWidth={2.2} aria-hidden="true" />
+              )}
+            </IconButton>
           </div>
         </div>
 
         {mobileMode === 'overview' ? (
-          <div>
-            <FilterBar answers={answers} district={district} onDistrictChange={setDistrict} sticky />
+          <div style={{ marginTop: 14 }}>
+            <StickyFilterBar answers={answers} district={district} onDistrictChange={setDistrict} />
 
-            {/* Top-Treffer */}
-            <div
-              onClick={() => setSheetFunding(hero)}
-              className="md-tile"
-              style={{
-                borderRadius: r(3),
-                padding: 22,
-                background: heroSurface(heroScheme),
-                borderTop: `5px solid ${heroScheme.accent}`,
-                color: heroScheme.ink,
-                display: 'flex',
-                flexDirection: 'column',
-                cursor: 'pointer',
-              }}
-            >
-              <CategoryChip funding={hero} label={tr('Top-Treffer')} />
-              <div style={{ font: `var(--md-display-weight) 25px/1.14 ${DFONT}`, margin: '13px 0 8px' }}>{hero.title}</div>
-              <div style={{ font: `400 14px/1.55 ${FONT}`, opacity: 0.78, marginBottom: 16 }}>
-                {hero.description}
-              </div>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
-                {hero.amount && (
-                  <span
-                    style={{
-                      font: `700 14px ${FONT}`,
-                      color: heroScheme.ink,
-                      background: heroScheme.chipBg,
-                      padding: '9px 14px',
-                      borderRadius: r(-5),
-                    }}
-                  >
-                    {hero.amount}
-                  </span>
-                )}
-                <span
-                  style={{
-                    font: `700 14px ${FONT}`,
-                    color: '#fff',
-                    background: heroScheme.accent,
-                    padding: '9px 16px',
-                    borderRadius: r(-5),
-                  }}
-                >
-                  {tr('Details')} <span className="inline-block rtl:-scale-x-100">→</span>
-                </span>
-              </div>
+            <div style={{ marginTop: 34 }}>
+              <HeroCard funding={hero} district={district} onOpen={() => openDetail(lead, hero)} compact />
             </div>
 
-            {/* Weitere Top-Treffer */}
             {ranked.length > 0 && (
               <>
-                <div style={{ font: `var(--md-display-weight) 18px ${DFONT}`, color: 'var(--md-ink)', padding: '24px 0 11px' }}>
+                <h2 style={{ margin: '30px 0 12px', font: `800 19px/1.2 ${DFONT}`, letterSpacing: '-0.02em', color: 'var(--md-ink)' }}>
                   {tr('Weitere Top-Treffer')}
-                </div>
+                </h2>
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-                  {ranked.map((funding, i) => {
-                    const scheme = schemeOf(funding);
-                    return (
-                      <div
-                        key={funding.id}
-                        onClick={() => setSheetFunding(funding)}
-                        className="md-rise md-tile"
-                        style={{
-                          ['--md-delay' as string]: `${80 + i * 60}ms`,
-                          display: 'flex',
-                          gap: 13,
-                          alignItems: 'flex-start',
-                          padding: 14,
-                          borderRadius: r(-2),
-                          cursor: 'pointer',
-                        }}
-                      >
-                        <div
-                          style={{
-                            width: 32,
-                            height: 32,
-                            flex: 'none',
-                            borderRadius: r(-5),
-                            background: scheme.chipBg,
-                            color: scheme.accent,
-                            display: 'flex',
-                            alignItems: 'center',
-                            justifyContent: 'center',
-                            font: `var(--md-display-weight) 15px ${DFONT}`,
-                          }}
-                        >
-                          {i + 2}
-                        </div>
-                        <div style={{ flex: 1, minWidth: 0 }}>
-                          {/* Kategorie über dem Titel, damit der Titel die ganze Breite hat */}
-                          <div style={{ marginBottom: 6 }}>
-                            <CategoryChip funding={funding} label={categoryOf(funding)} />
-                          </div>
-                          <div style={{ font: `var(--md-display-weight) 16px/1.25 ${DFONT}`, color: 'var(--md-ink)' }}>{funding.title}</div>
-                          <div style={{ font: `500 13px/1.4 ${FONT}`, color: 'var(--md-ink-4)', marginTop: 4 }}>
-                            {funding.organization}
-                            {funding.amount ? ` · ${funding.amount}` : ''}
-                          </div>
-                        </div>
-                      </div>
-                    );
-                  })}
+                  {ranked.map((funding, i) => (
+                    <RankRow key={funding.id} funding={funding} rank={i + 2} district={district} onOpen={() => openDetail(lead, funding)} />
+                  ))}
                 </div>
               </>
             )}
 
-            {/* Je angeklickter Antwort eine Reihe */}
             {groups.map((group) => {
               const visible = expanded.has(group.key) ? group.fundings : group.fundings.slice(0, VISIBLE_PER_ROW);
               const hidden = group.fundings.length - visible.length;
               return (
-                <section key={group.key}>
-                  <ReasonHeading group={group} />
+                <section key={group.key} style={{ marginTop: 34 }}>
+                  <ReasonHeading group={group} compact />
                   <div
                     className="snap-x snap-mandatory [&::-webkit-scrollbar]:hidden"
-                    style={{ display: 'flex', gap: 12, overflowX: 'auto', padding: '2px 0 12px', scrollbarWidth: 'none' }}
+                    style={{
+                      display: 'flex',
+                      gap: 12,
+                      overflowX: 'auto',
+                      margin: '0 -16px',
+                      padding: '4px 16px 14px',
+                      scrollPaddingInline: 16,
+                      scrollbarWidth: 'none',
+                    }}
                   >
                     {visible.map((funding) => (
-                      <RailCard key={funding.id} funding={funding} onOpen={() => setSheetFunding(funding)} />
+                      <RailCard key={funding.id} funding={funding} district={district} onOpen={() => openDetail(group.fundings, funding)} />
                     ))}
-                    {hidden > 0 && <MoreCard hidden={hidden} onClick={() => expand(group.key)} />}
+                    {hidden > 0 && (
+                      <button type="button" className="md-more-card snap-start" onClick={() => expand(group.key)}>
+                        <span style={{ font: `800 22px/1 ${DFONT}`, color: 'var(--md-ink)' }}>+{hidden}</span>
+                        <span>{tr('weitere')}</span>
+                      </button>
+                    )}
                   </div>
                 </section>
               );
@@ -979,342 +703,107 @@ const ResultsScreen = ({ fundings: allFundings, answers }: { fundings: Funding[]
           <div
             className="snap-y snap-mandatory [&::-webkit-scrollbar]:hidden"
             style={{
-              height: 'calc(100vh - 210px)',
+              marginTop: 16,
+              height: 'calc(100dvh - 200px)',
               overflowY: 'auto',
-              borderRadius: r(2),
+              borderRadius: 24,
               overflowX: 'hidden',
               scrollbarWidth: 'none',
             }}
           >
             {ordered.map((funding) => (
-              <StoryCard key={funding.id} funding={funding} onOpen={() => setSheetFunding(funding)} />
+              <StoryCard key={funding.id} funding={funding} onOpen={() => openDetail(ordered, funding)} />
             ))}
           </div>
         )}
       </div>
 
-      {/* ============================ LAPTOP ============================ */}
+      {/* =========================== COMPUTER =========================== */}
       <div className="hidden lg:block print:hidden">
-        <div
-          style={{
-            display: 'flex',
-            justifyContent: 'space-between',
-            alignItems: 'center',
-            gap: 16,
-            marginBottom: 20,
-          }}
-        >
-          <div>
-            <div
-              style={{
-                font: `600 13px ${FONT}`,
-                letterSpacing: '.04em',
-                textTransform: 'uppercase',
-                color: 'var(--md-brand)',
-              }}
-            >
-              {tr('Deine Ergebnisse')}
-            </div>
-            <div
-              style={{
-                display: 'flex',
-                alignItems: 'baseline',
-                gap: 16,
-                font: `var(--md-display-weight) 32px ${DFONT}`,
-                color: 'var(--md-ink)',
-                marginTop: 3,
-              }}
-            >
-              <span style={{ ...count.style, fontSize: 96, lineHeight: 0.95, transformOrigin: 'left bottom' }}>
-                {count.value}
-              </span>
-              <span style={{ font: 'inherit' }}>
-                {tr('Angebote passen zu dir')}
-                {district && (
-                  <span style={{ display: 'block', font: `600 16px ${FONT}`, color: 'var(--md-ink-4)', marginTop: 4 }}>
-                    {tr('berlinweit und in {district}', { district })}
-                  </span>
-                )}
-              </span>
-            </div>
+        <div style={{ display: 'flex', alignItems: 'flex-end', justifyContent: 'space-between', gap: 24, flexWrap: 'wrap', paddingTop: 8 }}>
+          <div style={{ minWidth: 0 }}>
+            <PageTitle count={count} total={ordered.length} />
+            {district && (
+              <p style={{ margin: '10px 0 0', font: `500 16px ${FONT}`, color: 'var(--md-ink-3)' }}>
+                {tr('berlinweit und in {district}', { district })}
+              </p>
+            )}
           </div>
-          <div style={{ display: 'flex', gap: 10, flex: 'none' }}>
-            <PrintButton large />
-            <ModeToggle
-              large
-              mode={desktopMode}
-              onToggle={() => setDesktopMode(desktopMode === 'overview' ? 'story' : 'overview')}
-            />
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10, paddingBottom: 6 }}>
+            <DistrictSelect value={district} onChange={setDistrict} />
+            <PrintButton />
+            <ModeSwitch mode={desktopMode} onChange={setDesktopMode} />
           </div>
         </div>
 
-        {desktopMode === 'overview' ? (
-          <div>
-            <FilterBar answers={answers} district={district} onDistrictChange={setDistrict} />
+        <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8, marginTop: 20 }}>
+          <span style={{ font: `600 14px ${FONT}`, color: 'var(--md-ink-3)', marginInlineEnd: 4 }}>{tr('Deine Angaben')}</span>
+          <AnswerChips answers={answers} />
+        </div>
 
-            <div
+        {desktopMode === 'overview' ? (
+          <>
+            <section
+              id="grp-top"
+              aria-label={tr('Top-Treffer')}
               style={{
+                marginTop: 46,
+                scrollMarginTop: SECTION_OFFSET + 20,
                 display: 'grid',
-                gridTemplateColumns: openId === hero.id ? '1fr' : 'minmax(0, 1.25fr) minmax(0, 1fr)',
-                gap: 20,
-                marginBottom: 32,
-                alignItems: 'start',
+                gridTemplateColumns: ranked.length ? 'minmax(0, 1.38fr) minmax(0, 1fr)' : 'minmax(0, 1fr)',
+                gap: 28,
+                alignItems: 'stretch',
               }}
             >
-              {/* Top-Treffer — klappt an Ort und Stelle auf */}
-              <div
-                onClick={() => toggleCard(hero.id)}
-                className="md-rise md-tile"
-                style={{
-                  borderRadius: r(3),
-                  padding: openId === hero.id ? 28 : '30px 32px',
-                  background: heroSurface(heroScheme),
-                  borderTop: `5px solid ${heroScheme.accent}`,
-                  color: heroScheme.ink,
-                  display: 'flex',
-                  flexDirection: 'column',
-                  justifyContent: 'space-between',
-                  minHeight: openId === hero.id ? undefined : 270,
-                  cursor: 'pointer',
-                }}
-              >
-                {openId === hero.id ? (
-                  <div>
-                    <div
-                      style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 18 }}
-                    >
-                      <div>
-                        <CategoryChip funding={hero} label={tr('Top-Treffer')} />
-                        <div style={{ font: `var(--md-display-weight) 32px/1.1 ${DFONT}`, color: 'var(--md-ink)', margin: '14px 0 7px' }}>
-                          {hero.title}
-                        </div>
-                        <div style={{ font: `600 14px ${FONT}`, color: heroScheme.accent }}>
-                          {hero.organization}
-                        </div>
-                      </div>
-                      <CloseButton
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          setOpenId(null);
-                        }}
-                      />
-                    </div>
-                    <div style={{ marginTop: 20 }}>
-                      <DetailPanel tone="paper">
-                        <div
-                          style={{
-                            display: 'grid',
-                            gridTemplateColumns: 'minmax(0, 1.1fr) minmax(0, 1fr)',
-                            gap: 38,
-                            alignItems: 'start',
-                          }}
-                        >
-                          <div style={{ font: `400 16px/1.7 ${FONT}`, color: 'var(--md-ink-2)' }}>
-                            {hero.description}
-                          </div>
-                          <DetailRows funding={hero} />
-                        </div>
-                        <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 22 }}>
-                          <ApplyButton funding={hero} />
-                        </div>
-                      </DetailPanel>
-                    </div>
-                  </div>
-                ) : (
-                  <div
-                    style={{ display: 'flex', flexDirection: 'column', justifyContent: 'space-between', flex: 1 }}
-                  >
-                    <CategoryChip funding={hero} label={tr('Top-Treffer')} />
-                    <div>
-                      <div style={{ font: `var(--md-display-weight) 33px/1.1 ${DFONT}`, margin: '0 0 10px' }}>{hero.title}</div>
-                      <div
-                        style={{ font: `400 16px/1.6 ${FONT}`, opacity: 0.78, marginBottom: 22, maxWidth: 420 }}
-                      >
-                        {hero.description}
-                      </div>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
-                        {hero.amount && (
-                          <span
-                            style={{
-                              font: `700 15px ${FONT}`,
-                              color: heroScheme.ink,
-                              background: heroScheme.chipBg,
-                              padding: '10px 16px',
-                              borderRadius: r(-5),
-                            }}
-                          >
-                            {hero.amount}
-                          </span>
-                        )}
-                        <span
-                          style={{
-                            font: `700 15px ${FONT}`,
-                            color: '#fff',
-                            background: heroScheme.accent,
-                            padding: '10px 18px',
-                            borderRadius: r(-5),
-                          }}
-                        >
-                          {tr('Details ansehen')} <span className="inline-block rtl:-scale-x-100">→</span>
-                        </span>
-                      </div>
-                    </div>
-                  </div>
-                )}
-              </div>
-
-              {/* Rangliste — jede Zeile klappt an Ort und Stelle auf */}
-              {openId !== hero.id && ranked.length > 0 && (
-                <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-                  <div style={{ font: `var(--md-display-weight) 17px ${DFONT}`, color: 'var(--md-ink)' }}>{tr('Weitere Top-Treffer')}</div>
-                  {ranked.map((funding, i) => {
-                    const scheme = schemeOf(funding);
-                    const isOpen = openId === funding.id;
-                    return (
-                      <div
-                        key={funding.id}
-                        onClick={() => toggleCard(funding.id)}
-                        className="md-rise md-tile"
-                        style={{
-                          ['--md-delay' as string]: `${120 + i * 70}ms`,
-                          padding: isOpen ? 18 : 14,
-                          borderRadius: r(-2),
-                          cursor: 'pointer',
-                          boxShadow: isOpen ? 'var(--md-shadow-md)' : undefined,
-                        }}
-                      >
-                        <div style={{ display: 'flex', gap: 13, alignItems: isOpen ? 'flex-start' : 'center' }}>
-                          <div
-                            style={{
-                              width: 32,
-                              height: 32,
-                              flex: 'none',
-                              borderRadius: r(-5),
-                              background: scheme.chipBg,
-                              color: scheme.accent,
-                              display: 'flex',
-                              alignItems: 'center',
-                              justifyContent: 'center',
-                              font: `var(--md-display-weight) 15px ${DFONT}`,
-                            }}
-                          >
-                            {i + 2}
-                          </div>
-                          <div style={{ flex: 1, minWidth: 0 }}>
-                            <div style={{ font: `var(--md-display-weight) ${isOpen ? 19 : 16}px/1.25 ${DFONT}`, color: 'var(--md-ink)' }}>
-                              {funding.title}
-                            </div>
-                            <div
-                              style={{
-                                font: `${isOpen ? 600 : 500} 12.5px ${FONT}`,
-                                color: isOpen ? scheme.accent : 'var(--md-ink-4)',
-                                marginTop: 4,
-                              }}
-                            >
-                              {funding.organization}
-                              {!isOpen && funding.amount ? ` · ${funding.amount}` : ''}
-                            </div>
-                          </div>
-                          {isOpen ? (
-                            <CloseButton
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                setOpenId(null);
-                              }}
-                            />
-                          ) : (
-                            <CategoryChip funding={funding} label={categoryOf(funding)} />
-                          )}
-                        </div>
-
-                        {isOpen && (
-                          <div style={{ marginTop: 16 }}>
-                            <DetailPanel tone="paper">
-                              <div
-                                style={{
-                                  font: `400 14.5px/1.65 ${FONT}`,
-                                  color: 'var(--md-ink-2)',
-                                  paddingBottom: 18,
-                                  borderBottom: '1px solid var(--md-line)',
-                                }}
-                              >
-                                {funding.description}
-                              </div>
-                              <div style={{ paddingTop: 18 }}>
-                                <DetailRows funding={funding} />
-                              </div>
-                              <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 20 }}>
-                                <ApplyButton funding={funding} />
-                              </div>
-                            </DetailPanel>
-                          </div>
-                        )}
-                      </div>
-                    );
-                  })}
+              <HeroCard funding={hero} district={district} onOpen={() => openDetail(lead, hero)} />
+              {ranked.length > 0 && (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+                  <h2 style={{ margin: '2px 0 2px', font: `800 20px/1.2 ${DFONT}`, letterSpacing: '-0.02em', color: 'var(--md-ink)' }}>
+                    {tr('Weitere Top-Treffer')}
+                  </h2>
+                  {ranked.map((funding, i) => (
+                    <RankRow key={funding.id} funding={funding} rank={i + 2} district={district} onOpen={() => openDetail(lead, funding)} />
+                  ))}
                 </div>
               )}
-            </div>
+            </section>
 
-            {groups.map((group) => {
+            {groups.length > 0 && <GroupNav items={navItems} />}
+
+            {groups.map((group, gi) => {
               const visible = expanded.has(group.key) ? group.fundings : group.fundings.slice(0, VISIBLE_PER_ROW);
               const hidden = group.fundings.length - visible.length;
               return (
-                <section key={group.key} style={{ marginBottom: 36 }}>
-                  <ReasonHeading group={group} large />
-                  <div
-                    style={{
-                      display: 'grid',
-                      gridTemplateColumns: 'repeat(3, minmax(0, 1fr))',
-                      gap: 16,
-                      alignItems: 'start',
-                    }}
-                  >
+                <section
+                  key={group.key}
+                  id={`grp-${gi}`}
+                  aria-labelledby={`grp-${gi}-h`}
+                  style={{ marginTop: gi === 0 ? 34 : 60, scrollMarginTop: SECTION_OFFSET }}
+                >
+                  <ReasonHeading group={group} id={`grp-${gi}-h`} />
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: 18 }}>
                     {visible.map((funding) => (
-                      <ExpandableCard
-                        key={funding.id}
-                        funding={funding}
-                        isOpen={openId === funding.id}
-                        onToggle={() => toggleCard(funding.id)}
-                        onClose={(e) => {
-                          e.stopPropagation();
-                          setOpenId(null);
-                        }}
-                      />
+                      <OfferTile key={funding.id} funding={funding} district={district} onOpen={() => openDetail(group.fundings, funding)} />
                     ))}
                   </div>
                   {hidden > 0 && (
-                    <button
-                      type="button"
-                      onClick={() => expand(group.key)}
-                      style={{
-                        marginTop: 14,
-                        padding: '10px 18px',
-                        borderRadius: r(-3),
-                        border: '1px solid var(--md-line-strong)',
-                        background: '#fff',
-                        color: 'var(--md-ink-2)',
-                        font: `700 14px ${FONT}`,
-                        cursor: 'pointer',
-                      }}
-                    >
+                    <button type="button" className="md-more" onClick={() => expand(group.key)}>
                       {tr('Alle {n} anzeigen', { n: group.fundings.length })}
                     </button>
                   )}
                 </section>
               );
             })}
-          </div>
+          </>
         ) : (
-          <DesktopStory fundings={ordered} />
+          <DesktopStory fundings={ordered} district={district} paused={!!detail} onOpen={(i) => setDetail({ list: ordered, index: i })} />
         )}
       </div>
 
       {/* Druckfassung: auf dem Bildschirm unsichtbar */}
       <PrintResults ordered={ordered} groups={groups} answers={answers} district={district} reasonTitle={reasonTitle} />
 
-      {/* Bottom-Sheet nur mobil */}
-      <DetailSheet funding={sheetFunding} onClose={() => setSheetFunding(null)} />
+      <DetailSheet state={detail} onIndex={setDetailIndex} onClose={closeDetail} />
     </>
   );
 };

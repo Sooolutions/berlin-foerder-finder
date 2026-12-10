@@ -9,6 +9,7 @@
  *  2. alle Fragen, Fragevarianten, Antwortlabels und Zwischenüberschriften aus questionnaireData.ts
  *  3. alle Erklärtexte aus questionInfo.ts und die Namen der Abschnitte (flow.ts)
  *  4. Kategorien und Fördertypen aus der Datenbank (CATEGORY_KEYS unten)
+ *  5. Namen gängiger Nachweise (STANDARD_UNTERLAGEN, src/data/unterlagen.ts)
  */
 import { readFileSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
@@ -18,6 +19,7 @@ import { SECTIONS } from "../src/questionnaire/flow";
 import { HINT_NOTE, HINT_NOTE_UNASKED, HINT_TITLE } from "../src/utils/answerMappingUtils";
 import { HOME_FAQ, HOME_SUB, HOME_TITLE, HOME_TRUST } from "../src/content/home";
 import { THEMEN } from "../src/content/hilfe/themen";
+import { STANDARD_UNTERLAGEN } from "../src/data/unterlagen";
 import en from "../src/i18n/en";
 import tr from "../src/i18n/tr";
 import ar from "../src/i18n/ar";
@@ -58,6 +60,8 @@ SECTIONS.forEach((sec) => keys.add(sec.label));
 ALL_QUESTION_INFO.forEach((k) => keys.add(k));
 CATEGORY_KEYS.forEach((k) => keys.add(k));
 EXTRA_KEYS.forEach((k) => keys.add(k));
+// Namen gängiger Nachweise auf der Ergebniskarte (Spalte funding.unterlagen)
+STANDARD_UNTERLAGEN.forEach((k) => keys.add(k));
 // Ausgelagerte Texte der Startseite und Kurzlabels der Themenseiten
 [HOME_TITLE, HOME_SUB, ...HOME_TRUST, ...HOME_FAQ.flat(), ...THEMEN.map((t) => t.kurz)].forEach((k) => keys.add(k));
 

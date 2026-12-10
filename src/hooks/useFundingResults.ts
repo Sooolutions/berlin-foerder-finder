@@ -30,6 +30,11 @@ export interface Funding {
   bedarf_primaer?: string | null;
   /** Höchstens zwei Nebenbedarfe */
   bedarf_sekundaer?: string[] | null;
+  /**
+   * Unterlagen und Formulare (jsonb, siehe src/data/unterlagen.ts). null heißt
+   * noch nicht erfasst. Immer über readUnterlagen() lesen.
+   */
+  unterlagen?: unknown;
   /** Begründung aus den Leistungsangaben, gesetzt von rankFundings */
   benefitReason?: "bekommst" | "ausgeschlossen" | "zusaetzlich" | "voraussetzung" | "voraussetzung_fehlt";
   relevanceScore?: number;
