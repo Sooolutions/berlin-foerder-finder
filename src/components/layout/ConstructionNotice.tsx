@@ -15,6 +15,8 @@ const ConstructionNotice = () => {
   const [open, setOpen] = useState(false);
 
   useEffect(() => {
+    // Testerinnen kommen über den Link zum Rückmeldebogen, dort stört der Hinweis nur
+    if (window.location.pathname.startsWith("/rueckmeldung")) return;
     try {
       if (!sessionStorage.getItem(STORAGE_KEY)) setOpen(true);
     } catch {

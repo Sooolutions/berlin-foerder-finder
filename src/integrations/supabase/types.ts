@@ -154,6 +154,60 @@ export type Database = {
           },
         ]
       }
+      tester_feedback: {
+        Row: {
+          id: string
+          created_at: string
+          rolle: string | null
+          hilfreich: number | null
+          einfach: number | null
+          nutzen: string | null
+          gut: string | null
+          fehler_arten: string[]
+          fehler: string | null
+          fehlt: string | null
+          sonstiges: string | null
+          name: string | null
+          kontakt: string | null
+          zitieren: boolean
+          quelle: string | null
+        }
+        Insert: {
+          id?: string
+          created_at?: string
+          rolle?: string | null
+          hilfreich?: number | null
+          einfach?: number | null
+          nutzen?: string | null
+          gut?: string | null
+          fehler_arten?: string[]
+          fehler?: string | null
+          fehlt?: string | null
+          sonstiges?: string | null
+          name?: string | null
+          kontakt?: string | null
+          zitieren?: boolean
+          quelle?: string | null
+        }
+        Update: {
+          id?: string
+          created_at?: string
+          rolle?: string | null
+          hilfreich?: number | null
+          einfach?: number | null
+          nutzen?: string | null
+          gut?: string | null
+          fehler_arten?: string[]
+          fehler?: string | null
+          fehlt?: string | null
+          sonstiges?: string | null
+          name?: string | null
+          kontakt?: string | null
+          zitieren?: boolean
+          quelle?: string | null
+        }
+        Relationships: []
+      }
     }
     Views: {
       [_ in never]: never

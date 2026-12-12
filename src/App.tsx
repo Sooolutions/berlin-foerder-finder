@@ -22,6 +22,8 @@ const Impressum = lazy(() => import("./pages/Impressum"));
 const Datenschutz = lazy(() => import("./pages/Datenschutz"));
 const Themen = lazy(() => import("./pages/Themen"));
 const Thema = lazy(() => import("./pages/Thema"));
+// Versteckter Rückmeldebogen für Testerinnen und Tester, nirgends verlinkt
+const Rueckmeldung = lazy(() => import("./pages/Rueckmeldung"));
 
 /**
  * Solange eine Seite nachlädt, bleibt das vorgerenderte HTML aus dem Build
@@ -58,6 +60,7 @@ const App = () => (
             <Route path="/about" element={<About />} />
             <Route path="/impressum" element={<Impressum />} />
             <Route path="/datenschutz" element={<Datenschutz />} />
+            <Route path="/rueckmeldung" element={<Rueckmeldung />} />
             {/* ADD ALL CUSTOM ROUTES ABOVE THE CATCH-ALL "*" ROUTE */}
             <Route path="*" element={<NotFound />} />
           </Routes>

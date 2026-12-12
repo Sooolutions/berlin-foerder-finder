@@ -15,7 +15,7 @@ const Datenschutz = () => {
             </p>
           )}
           <h1 className="text-4xl font-semibold mb-4">Datenschutzerklärung</h1>
-          <p className="text-muted-foreground text-lg mb-10">Stand: Mai 2026</p>
+          <p className="text-muted-foreground text-lg mb-10">Stand: Dezember 2026</p>
 
           <section className="mb-10">
             <h2 className="text-2xl font-semibold mb-4">1. Verantwortliche Stelle</h2>
@@ -39,6 +39,8 @@ const Datenschutz = () => {
               zwischengespeichert, um dir eine unterbrechungsfreie Nutzung zu ermöglichen, und beim Schließen
               des Tabs automatisch gelöscht. Die Antworten werden nicht an unsere Server übertragen. Für die
               Suche wird lediglich die gewählte Altersgruppe als Filter an unsere Datenbank übermittelt.
+              Einzige Ausnahme ist der freiwillige Rückmeldebogen für Testerinnen und Tester, beschrieben in
+              Abschnitt 6.
             </p>
           </section>
 
@@ -95,8 +97,10 @@ const Datenschutz = () => {
             <p className="text-lg text-muted-foreground leading-relaxed">
               Für die Bereitstellung der Angebotsdatenbank nutzen wir Supabase (Supabase Inc., San Francisco,
               USA). Supabase speichert ausschließlich die Angebotsdaten (Förderprogramme, Organisationen etc.),
-              die wir selbst kuratieren. Keine Nutzerdaten oder Fragebogen-Antworten werden an Supabase
-              übertragen.
+              die wir selbst kuratieren. Antworten aus dem Fragebogen werden bei Supabase nicht gespeichert.
+              Gespeichert werden dort nur die freiwilligen Angaben aus dem Rückmeldebogen für Testerinnen
+              und Tester (siehe Abschnitt 6). Unsere Datenbank liegt in einem Rechenzentrum von Supabase in
+              Frankfurt am Main.
             </p>
             <p className="text-lg text-muted-foreground leading-relaxed mt-4">
               Supabase ist nach dem EU-US Data Privacy Framework zertifiziert. Weitere Informationen unter{" "}
@@ -113,7 +117,26 @@ const Datenschutz = () => {
           </section>
 
           <section className="mb-10">
-            <h2 className="text-2xl font-semibold mb-4">6. Cookies und lokaler Speicher</h2>
+            <h2 className="text-2xl font-semibold mb-4">6. Rückmeldebogen für Testerinnen und Tester</h2>
+            <p className="text-lg text-muted-foreground leading-relaxed">
+              Personen, die MehrDrin in der Testphase ausprobieren, können über einen nicht öffentlich
+              verlinkten Rückmeldebogen freiwillig Feedback geben. Gespeichert werden die gewählten Antworten
+              und freien Texte, auf Wunsch Name und Kontaktangabe, die Angabe, ob die Rückmeldung ohne Namen
+              zitiert werden darf, der Zeitpunkt sowie gegebenenfalls eine im Link enthaltene Kennung der
+              Einladung. Eine IP-Adresse wird in diesen Datensätzen nicht gespeichert.
+            </p>
+            <p className="text-lg text-muted-foreground leading-relaxed mt-4">
+              Die Angaben liegen in unserer Datenbank bei Supabase (siehe Abschnitt 5) und sind nur für das
+              Team von MehrDrin einsehbar. Wir nutzen sie ausschließlich, um MehrDrin zu verbessern und bei
+              Rückfragen Kontakt aufzunehmen. Rechtsgrundlage ist deine Einwilligung nach Art. 6 Abs. 1
+              lit. a DSGVO, die du jederzeit per Mail an info@mehrdrin-berlin.de widerrufen kannst.
+              Kontaktangaben löschen wir spätestens zwölf Monate nach Ende der Testphase oder sofort auf
+              Wunsch. Bitte trage keine Daten über andere Personen ein, etwa über Klientinnen und Klienten.
+            </p>
+          </section>
+
+          <section className="mb-10">
+            <h2 className="text-2xl font-semibold mb-4">7. Cookies und lokaler Speicher</h2>
             <p className="text-lg text-muted-foreground leading-relaxed">
               Wir setzen keine Tracking-Cookies oder Analyse-Cookies ein. Die Website nutzt ausschließlich
               den Sitzungsspeicher (sessionStorage) deines Browsers, um deine Fragebogen-Antworten während
@@ -124,7 +147,7 @@ const Datenschutz = () => {
           </section>
 
           <section className="mb-10">
-            <h2 className="text-2xl font-semibold mb-4">7. Eingebettete Inhalte und externe Dienste</h2>
+            <h2 className="text-2xl font-semibold mb-4">8. Eingebettete Inhalte und externe Dienste</h2>
             <p className="text-lg text-muted-foreground leading-relaxed">
               Die Schriftarten (Outfit und Bricolage Grotesque) werden direkt von unserem eigenen Server
               ausgeliefert. Beim Laden der Seite wird keine Verbindung zu Google oder anderen Schriftanbietern
@@ -134,7 +157,7 @@ const Datenschutz = () => {
           </section>
 
           <section className="mb-10">
-            <h2 className="text-2xl font-semibold mb-4">8. Deine Rechte</h2>
+            <h2 className="text-2xl font-semibold mb-4">9. Deine Rechte</h2>
             <p className="text-lg text-muted-foreground leading-relaxed mb-4">
               Du hast gegenüber uns folgende Rechte hinsichtlich der dich betreffenden personenbezogenen Daten:
             </p>
@@ -157,7 +180,7 @@ const Datenschutz = () => {
           </section>
 
           <section className="mb-10">
-            <h2 className="text-2xl font-semibold mb-4">9. Änderungen dieser Datenschutzerklärung</h2>
+            <h2 className="text-2xl font-semibold mb-4">10. Änderungen dieser Datenschutzerklärung</h2>
             <p className="text-lg text-muted-foreground leading-relaxed">
               Wir behalten uns vor, diese Datenschutzerklärung bei Bedarf anzupassen, um sie stets den
               aktuellen rechtlichen Anforderungen entsprechend zu halten. Die jeweils aktuelle Version
